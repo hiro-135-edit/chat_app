@@ -3,24 +3,21 @@ default: &default
   encoding: unicode
   port: 5432
   pool: 5
+  host: <%= ENV.fetch('POSTGRES_HOST', 'localhost') %>
+  username: <%= ENV.fetch('POSTGRES_USER', 'dbusera') %>
+  password: <%= ENV['POSTGRES_PASSWORD'] %>
 
 development:
   <<: *default
   host: localhost
-  username: dbusera
-  password: "0000"
   database: chatapp_development
 
 test:
   <<: *default
   host: localhost
-  username: dbusera
-  password: "0000"
   database: chatapp_test
 
 production:
   <<: *default
-  host: postgre-db
-  username: dbusera
-  password: "0000"
+  url: <%= ENV['DATABASE_URL'] %>
   database: chatapp_production

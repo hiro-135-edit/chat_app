@@ -4,6 +4,14 @@
 
 Rails.application.routes.draw do
   get '/health', to: proc { [200, { 'Content-Type' => 'text/plain' }, ['ok']] }
+  get '/health/ready', to: proc {
+    begin
+      ActiveRecord::Base.connection.select_value('SELECT 1')
+      [200, { 'Content-Type' => 'text/plain' }, ['ready']]
+    rescue ActiveRecord::ActiveRecordError
+      [503, { 'Content-Type' => 'text/plain' }, ['unavailable']]
+    end
+  }
 
   devise_for :users, defaults: { format: :json } # 既存
 

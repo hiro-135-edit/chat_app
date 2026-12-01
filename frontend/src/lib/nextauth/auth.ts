@@ -104,14 +104,6 @@ export const authOptions: NextAuthOptions = {
         });
 
         const text = await res.text();
-        const ct = res.headers.get("content-type") || "";
-        const loc = res.headers.get("location") || "";
-
-        console.error("[AUTH] status:", res.status, res.statusText);
-        console.error("[AUTH] content-type:", ct);
-        if (loc) console.error("[AUTH] location:", loc);
-        console.error("[AUTH] body(head):", text.slice(0, 300));
-
         // 失敗時（既存のままでOK）
         if (!res.ok) {
           let code = "auth_failed";

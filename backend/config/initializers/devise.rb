@@ -299,7 +299,13 @@ Devise.setup do |config|
   # config.sign_in_after_change_password = true
 
   config.jwt do |jwt|
-    jwt.secret = ENV.fetch('DEVISE_JWT_SECRET_KEY', 'test-jwt-secret')
+    jwt.secret = if Rails.env.production?
+                   ENV.fetch('DEVISE_JWT_SECRET_KEY').tap do |secret|
+                     raise ArgumentError, 'DEVISE_JWT_SECRET_KEY must contain at least 32 characters' if secret.length < 32
+                   end
+                 else
+                   ENV.fetch('DEVISE_JWT_SECRET_KEY', 'test-jwt-secret')
+                 end
 
     jwt.request_formats = { user: [:json] }
 

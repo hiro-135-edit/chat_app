@@ -33,3 +33,27 @@
 
 # Ignore master key for decrypting credentials and more.
 /config/master.key
+
+# Terraform: keep .terraform.lock.hcl; never commit state, plans, or local inputs.
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.*
+*.tfvars
+*.tfvars.json
+*.auto.tfvars.json
+*.backend.hcl
+!*.example
+crash.log
+crash.*.log
+.infra-local/
+**/__pycache__/
+
+# Applies to nested directories too. Already tracked files need separate removal.
+**/.env*
+!**/.env*.example
+!**/.env*.erb
+**/master.key
+**/certs/*.key
+**/certs/key.pem

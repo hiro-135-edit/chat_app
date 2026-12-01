@@ -1,0 +1,51 @@
+name: Reconcile application operating hours
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [status, reconcile, stop]
+        default: status
+        description: "reconcile/stop change AWS; enable only after rollout approval"
+  schedule:
+    # UTC: Sun-Fri 21:00 => Mon-Sat 06:00 JST (warm-up).
+    - cron: "0 21 * * 0-5"
+    # UTC: Mon-Sat 10:00 => Mon-Sat 19:00 JST (shutdown).
+    - cron: "0 10 * * 1-6"
+    # Recompute the CURRENT JST time; do not replay a stale start event.
+    - cron: "7,27,47 * * * *"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  reconcile:
+    if: vars.INFRA_AUTOMATION_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    concurrency:
+      group: chatapp-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::204681964164:role/chatapp-runtime
+          aws-region: ap-northeast-1
+          role-duration-seconds: 7200
+      - name: Reconcile or inspect
+        env:
+          OPERATION: ${{ inputs.operation || 'reconcile' }}
+        run: |
+          if [ "$OPERATION" = status ]; then
+            python3 scripts/infra/control.py status
+          else
+            python3 scripts/infra/control.py "$OPERATION" --execute
+          fi

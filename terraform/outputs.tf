@@ -1,0 +1,33 @@
+locals {
+  runtime_config = {
+    aws_account_id     = var.aws_account_id
+    region             = "ap-northeast-1"
+    vpc_id             = aws_vpc.main.id
+    public_subnet_ids  = [aws_subnet.main["public_a"].id, aws_subnet.main["public_c"].id]
+    app_subnet_id      = aws_subnet.main["app_a"].id
+    alb_sg_id          = aws_security_group.main["alb"].id
+    app_route_table_id = aws_route_table.app.id
+    nat_subnet_id      = aws_subnet.main["public_a"].id
+    target_group_arn   = aws_lb_target_group.app.arn
+    certificate_arn    = aws_acm_certificate.api.arn
+    zone_id            = aws_route53_zone.main.zone_id
+    api_domain         = "api.chatroomblog.com"
+    cluster            = aws_ecs_cluster.main.name
+    service            = aws_ecs_service.main.name
+    db_identifier      = aws_db_instance.main.identifier
+    db_address         = aws_db_instance.main.address
+    execution_role_arn = aws_iam_role.execution.arn
+    task_role_arn      = aws_iam_role.task.arn
+    log_group          = aws_cloudwatch_log_group.app.name
+  }
+}
+
+# Only non-secret connection metadata is exported. Runtime cannot read persistent state.
+resource "aws_ssm_parameter" "runtime_config" {
+  name  = "/chatapp/infra/runtime-config"
+  type  = "String"
+  value = jsonencode(local.runtime_config)
+  lifecycle { prevent_destroy = true }
+}
+
+output "runtime_config" { value = local.runtime_config }

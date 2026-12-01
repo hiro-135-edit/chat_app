@@ -1,0 +1,4 @@
+# This COPY must be created/upgraded only after approval; it does not exist yet.
+restore_snapshot_identifier = "chat-app-db-restore-pg17"
+postgres_engine_version     = "17.12"
+import_existing             = true

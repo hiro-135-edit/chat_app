@@ -1,0 +1,108 @@
+name: Terraform validation and reviewed infrastructure plan
+
+on:
+  pull_request:
+    paths: ["terraform/**", "scripts/infra/**", ".github/workflows/terraform.yml"]
+  workflow_dispatch:
+    inputs:
+      apply:
+        type: boolean
+        default: false
+        description: "Apply the displayed persistent plan after Environment approval"
+      snapshot:
+        type: string
+        default: chat-app-db-restore-pg17
+        description: "Approved upgraded COPY, never the original snapshot"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive terraform
+      - run: |
+          for directory in terraform terraform/bootstrap terraform/runtime; do
+            terraform -chdir="$directory" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$directory" validate
+          done
+      - run: python3 -m unittest discover -s scripts/infra/tests -v
+      - run: terraform -chdir=terraform/runtime test
+
+  plan:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.INFRA_AUTOMATION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: chatapp-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::204681964164:role/chatapp-plan
+          aws-region: ap-northeast-1
+      - name: Plan existing persistent state
+        env:
+          TF_VAR_restore_snapshot_identifier: ${{ inputs.snapshot }}
+        run: |
+          cp terraform/backend.tf.example terraform/backend.tf
+          terraform -chdir=terraform init -input=false -backend-config=backend.hcl.example -lockfile=readonly
+          terraform -chdir=terraform plan -input=false -lock-timeout=120s -out=persistent.tfplan
+          terraform -chdir=terraform show -json persistent.tfplan | python3 scripts/infra/check_plan.py persistent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-plan-${{ github.run_id }}
+          path: terraform/persistent.tfplan
+          retention-days: 1
+
+  apply:
+    needs: plan
+    if: inputs.apply && vars.INFRA_APPLY_ENABLED == 'true'
+    # Configure required reviewers + main-only deployment rules BEFORE enabling.
+    environment: infra-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: chatapp-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::204681964164:role/chatapp-apply
+          aws-region: ap-northeast-1
+          role-duration-seconds: 7200
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-plan-${{ github.run_id }}
+          path: terraform
+      - name: Apply exactly the reviewed plan
+        run: |
+          python3 scripts/infra/preflight.py
+          cp terraform/backend.tf.example terraform/backend.tf
+          terraform -chdir=terraform init -input=false -backend-config=backend.hcl.example -lockfile=readonly
+          terraform -chdir=terraform show -json persistent.tfplan | python3 scripts/infra/check_plan.py persistent
+          terraform -chdir=terraform apply -input=false -lock-timeout=120s persistent.tfplan

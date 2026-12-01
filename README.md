@@ -69,3 +69,5 @@
 
 ## 6. インフラ構成図
 ![インフラ構成図](assets/インフラ構成図.jpg)
+
+インフラの現在地は [INFRA_STATUS.md](INFRA_STATUS.md)、Terraformの学習資料は [LEARNING_GUIDE.md](terraform/LEARNING_GUIDE.md) を参照してください。
