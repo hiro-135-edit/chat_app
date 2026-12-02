@@ -20,7 +20,7 @@ variable "postgres_engine_version" {
 variable "initial_task_definition_arn" {
   description = "Bootstrap only; subsequent revisions belong to the application CI."
   type        = string
-  default     = "arn:aws:ecs:ap-northeast-1:204681964164:task-definition/nginx-task:16"
+  default     = "arn:aws:ecs:ap-northeast-1:204681964164:task-definition/chatapp:2"
 }
 
 variable "import_existing" {

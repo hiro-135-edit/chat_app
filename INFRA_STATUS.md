@@ -25,7 +25,7 @@ RDSは初回gp3最適化を完了して`available`です。最適化中の`stora
 ## 現在の稼働状態・未完了
 
 - ECS 1タスク・ALB healthy・HTTPS ready=200を確認。Vercel経由の新規登録、メール／passwordログイン、ルーム作成／参照／削除、メッセージ作成／参照／更新／削除が成功。検証用ユーザーを含め作成したデータは削除済みです。
-- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDS停止完了を待ち、Actionsで再起動予定。
+- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDSもstoppedまで確認して停止検証を完了。Actions run `46826405614`で再起動中です。
 - ALBなしのアプリdeploy（run `46825503286`）成功。release `chatapp:3`だけを登録し、serviceは`chatapp:2`・0タスク・接続なしを維持。
 - Google/Xは認証画面へのredirectまで確認。ご本人のログイン完了と旧Google Secret失効確認は、ユーザーの指示によりスキップ（未検証）です。
 - `INFRA_AUTOMATION_ENABLED=true`でアプリの公開処理を有効化していますが、workflowを有効にしてOIDCで手動status成功。**INFRA_SCHEDULE_ENABLED=false**で定期実行のみ止めています。受入検証後にtrueへ変更します。

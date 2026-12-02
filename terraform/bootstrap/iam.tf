@@ -71,7 +71,7 @@ resource "aws_iam_role_policy" "read" {
   role     = aws_iam_role.github[each.key].id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     # Persistent の refresh にだけ必要な、秘密値を含まないメタデータ参照。
-    { Effect = "Allow", Action = concat(local.read_actions, contains(["plan", "apply"], each.key) ? ["ec2:DescribePrefixLists", "ssm:DescribeParameters"] : []), Resource = "*" },
+    { Effect = "Allow", Action = concat(local.read_actions, contains(["plan", "apply"], each.key) ? ["ec2:DescribePrefixLists", "ssm:DescribeParameters"] : [], each.key == "runtime" ? ["ec2:DescribeAddressesAttribute"] : []), Resource = "*" },
     { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:ListTagsForResource"], Resource = "arn:aws:ssm:ap-northeast-1:${var.aws_account_id}:parameter/chatapp/infra/*" }
   ] })
 }
