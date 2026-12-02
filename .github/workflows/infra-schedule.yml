@@ -22,7 +22,8 @@ permissions:
 
 jobs:
   reconcile:
-    if: vars.INFRA_AUTOMATION_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    # Manual acceptance tests can run before the recurring schedule is enabled.
+    if: vars.INFRA_AUTOMATION_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.INFRA_SCHEDULE_ENABLED == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     concurrency:
