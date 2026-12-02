@@ -57,3 +57,4 @@ crash.*.log
 **/master.key
 **/certs/*.key
 **/certs/key.pem
+**/certs/cert.pem

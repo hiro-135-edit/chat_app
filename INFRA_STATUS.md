@@ -2,7 +2,7 @@
 
 更新：2026年12月2日（日本時間）。対象：`chatapp`／AWS `204681964164`／東京。
 
-**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。実環境でのアプリ・停止再起動の検証中です。日次workflowはまだ無効です。**
+**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。本番のログイン・CRUD・稼働中deployを検証済みです。AWS停止・再起動の検証中で、定期実行フラグはまだ無効です。**
 
 ## 完了・検証済み
 
@@ -20,16 +20,18 @@
 | GitHub | `108fb76`、`f007d2f`をmainへPush。アプリfrontend/backend CI成功。ECR公開・release登録成功（`chatapp:1`）。Vercel deployment status success |
 | Terraform CI | Linux checksumを公式配布物で追加。必要な参照権限2項目をplan/apply roleへ追加し、validate・plan成功。IAM修正planはpolicy 2更新のみ |
 
-RDSは初回gp3変更後の`storage-optimization`です。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。停止可能かは別途検証します。
+RDSは初回gp3最適化を完了して`available`です。最適化中の`storage-optimization`でも接続を検証しました。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。停止可能かは別途検証します。
 
 ## 現在の稼働状態・未完了
 
-- ECS起動とALBヘルスチェックを実行中です。Vercelの配信成功と、バックエンドを含む正常動作は区別します。
-- 未検証：本番ログイン・CRUD・OAuth完了、実機での停止／再起動、ALBなしのデプロイ、停止後の課金対象残存確認。
-- `INFRA_AUTOMATION_ENABLED=true`でアプリの公開処理を有効化していますが、**infra-schedule.yml自体はGitHub上で無効**です。初回検証後に有効化します。
+- ECS 1タスク・ALB healthy・HTTPS ready=200を確認。Vercel経由の新規登録、メール／passwordログイン、ルーム作成／参照／削除、メッセージ作成／参照／更新／削除が成功。検証用ユーザーを含め作成したデータは削除済みです。
+- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDS停止完了を待ち、Actionsで再起動予定。
+- ALBなしのアプリdeploy（run `46825503286`）成功。release `chatapp:3`だけを登録し、serviceは`chatapp:2`・0タスク・接続なしを維持。
+- Google/Xは認証画面へのredirectまで確認。ご本人のログイン完了と旧Google Secret失効確認は、ユーザーの指示によりスキップ（未検証）です。
+- `INFRA_AUTOMATION_ENABLED=true`でアプリの公開処理を有効化していますが、workflowを有効にしてOIDCで手動status成功。**INFRA_SCHEDULE_ENABLED=false**で定期実行のみ止めています。受入検証後にtrueへ変更します。
 - `INFRA_APPLY_ENABLED=false`。永続基盤のActions applyは本番Environmentのレビュー必須・自己承認禁止・main限定です。所有者本人が開始したapplyを本人だけで承認する運用はできません。日次runtime・アプリdeployはこのEnvironmentを使いません。
-- 一時CloudFormation防護IAM roleは後片付け対象です。
-- Git履歴清掃は未実施。旧Google Secretの失効、開発DB／TLS鍵の交換も残っています。詳細は下記。
+- 一時CloudFormation防護IAM roleとpolicyは削除済み。元ECSは保持されています。
+- Git履歴清掃は未実施。開発DB passwordとTLS鍵は交換済み。旧Google Secretの失効状態はご指定で未確認のままです。
 
 ## Stateと管理責任
 
@@ -58,7 +60,7 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 ## 機密情報・Git履歴
 
 - 履歴のAWSキーは現存IAMキー2個と不一致、rootアクセスキー数も0。現在のアカウントのキー一覧に残存しないことを確認。最終利用履歴は権限不足で未確認。
-- 旧Google Secret、開発DB password、開発TLS秘密鍵は履歴に残存。Google側の失効状態は未確認です。
+- 旧Google Secret、旧開発DB password、旧開発TLS秘密鍵は履歴に残存。開発DBは別コンテナから新passwordの成功・旧passwordの拒否を検証し、volumeを保持。TLS鍵・証明書も新規発行。Google側の失効状態はご指定で未確認です。
 - Vercel productionのOAuth／NextAuth／BFF値は調査した履歴と不一致。全経路での非漏えいを保証するものではありません。
 - GitHub Secret名の一覧は`AWS_GITHUB_ACTIONS_ROLE_ARN`のみ。値の取得は行っていません。AWS認証はOIDCで成功。既存Codecov checkも成功。
 - `db/.env.db`・`nginx/certs/key.pem`のGit追跡解除はPush済み。過去のblobは残ります。force pushは行っていません。
@@ -75,7 +77,7 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 | バックエンド | 135 examples成功。GitHub backend CI成功 |
 | フロントエンド | 191 tests・TypeScript・lint・build成功。GitHub frontend CI成功 |
 | ローカル本番構成 | Rails／Nginx＋一時DBでready 200、時間外API 503、nginx構文成功 |
-| AWS実機 | private DB接続・TLS・データ件数・schema確認済み。アプリを含む残りの項目は検証中 |
+| AWS実機 | private DB接続・TLS・データ件数・schema・ECS／ALB healthy・HTTPS・Vercel経由ログイン／CRUD・稼働中CI deploy成功。停止再起動を検証中 |
 
 ローカルの時刻差し替えテストは、実際の日曜・夜間の運用観測とは区別します。
 

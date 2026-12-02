@@ -109,3 +109,7 @@ Terraformの`plan`も、AWSの実物を読み取るrefreshを行います。S3 G
 RDSの`storage-optimization`はstorage変更後の最適化中です。[AWSの仕様](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIOPS.gp3.html)ではDB接続は可能なので、起動・deployでは`available`とともに受け入れます。ただし状態名だけで正常とは判断せず、Railsの`/health/ready`による実DB接続とALBのhealthyを待ちます。停止APIを呼べる状態かは別に扱います。
 
 復元後はprivate subnetの一時Fargateタスクから読み取り専用でDBに接続し、TLS、テーブル、件数、未適用migrationを確認しました。今回のsnapshotはDB名が`postgres`でした。`database.yml`の見た目の名前だけで決めず、接続URLと実DBを照合します。検査のためにRDSをpublicへ変更する必要はありません。
+
+## 日次処理の受入検証と有効化
+
+`INFRA_AUTOMATION_ENABLED`はアプリ公開・手動運用の共通スイッチです。定期イベントだけは`INFRA_SCHEDULE_ENABLED`もtrueのときに実行します。これにより、ActionsのOIDC権限で停止／再起動を手動検証している途中に、20分間隔の定期処理が起動を挟むことを防ぎます。検証後に両方trueとして通常運用に移します。実処理は手動・定期とも同じ`control.py`です。

@@ -1,17 +1,17 @@
 # 機密情報の現用確認と交換計画
 
-2026-12-02。**RDS master passwordとRails／JWT鍵を交換し、SSM 4項目を登録しました。旧Google Secret・開発DB／TLS鍵の交換、Git履歴清掃は未完了です。** 値・秘密値のハッシュはこの文書に掲載していません。照合対象はローカルで参照可能なGit履歴、プロジェクト内の環境ファイル、保持中のECSタスク定義、Vercel productionです。
+2026-12-02。**RDS master passwordとRails／JWT鍵を交換し、SSM 4項目を登録しました。開発DB passwordとTLS鍵も交換済みです。旧Google Secretの失効確認はユーザー指示でスキップ、Git履歴清掃は未実施です。** 値・秘密値のハッシュはこの文書に掲載していません。照合対象はローカルで参照可能なGit履歴、プロジェクト内の環境ファイル、保持中のECSタスク定義、Vercel productionです。
 
 | 対象 | 確認できたこと | 残る確認・対応 |
 |---|---|---|
 | 履歴のAWSキー1個 | account `204681964164`のキー。全IAMユーザーの現存キー2個に一致なし。追加確認でrootのアクセスキー数も0 | 現在のアカウントのキー一覧に残存しないことを確認。最終利用履歴はAccessDeniedのため未確認。新たな失効操作は行っていない |
 | Google OAuth Secret | `backend/.env.production`に履歴と同じ値が残存。Vercel productionとfrontendの現在値は履歴と不一致 | Google管理画面で旧Secretの状態を確認。現在のNextAuthはfrontend側のGoogle/X設定を参照。旧backendファイルが参照されないことも確認して整理 |
-| X/Twitter・NextAuth・BFFの秘密値 | Vercel productionに設定あり。調査した履歴の値とは不一致 | OAuthプロバイダー側の有効性・ログイン成功は未検証。履歴不一致は全経路での非漏えいを保証しない |
-| ローカルDBパスワード | `db/.env.db`の値がGit履歴と一致 | 開発DB内のユーザーパスワードと環境ファイルを対で変更。既存volumeの初期化用環境変数だけを書き換えてもDBのパスワードは変わらない |
+| X/Twitter・NextAuth・BFFの秘密値 | Vercel productionに設定あり。調査した履歴の値とは不一致 | Google/Xの認証画面へのredirectは確認。本人のOAuthログイン完了はユーザー指示でスキップ。履歴不一致は全経路での非漏えいを保証しない |
+| ローカルDBパスワード | `db/.env.db`の値がGit履歴と一致 | 開発DB内のroleと環境ファイルを対で変更済み。別コンテナから新password成功・履歴の旧password拒否を確認。データvolumeは保持 |
 | RDS用DBパスワード | 保持中`nginx-task:16`のDATABASE_URL内の値は履歴と不一致 | 復元後にランダムな新master passwordへ変更し、SSMへ登録。private FargateからTLS接続成功。旧DB passwordは現在のDBでは無効 |
 | Rails SECRET_KEY_BASE | 保持中タスク定義の値は履歴と不一致 | 新規生成してSSMへ登録。新task definitionはARN参照。旧署名で作られたRails側のデータは再認証が必要になる場合あり |
 | JWT署名鍵 | 本番でも未設定時に既知のテスト値を使うコードを検出。保持中タスク定義に専用変数なし | 本番は32文字以上の鍵を必須化し、ランダムな新JWT鍵をSSM登録。新ECRイメージ・SSM参照のchatapp:1を公開済み |
-| 開発用TLS秘密鍵 | 現在の`nginx/certs/key.pem`が履歴の鍵と一致 | mkcertの開発用証明書・鍵を再発行してローカルNginxを切替。本番ACMとは別 |
+| 開発用TLS秘密鍵 | 現在の`nginx/certs/key.pem`が履歴の鍵と一致 | mkcertで証明書と鍵を再発行・配置済み。公開鍵が変わったことを確認。本番ACMとは別 |
 | GitHub Secrets | workflowから必要名を確認。AWSはOIDC、既存CIはCODECOV_TOKENを参照 | GitHub CLIでSecret名一覧を確認。AWS_GITHUB_ACTIONS_ROLE_ARNのみ。OIDC認証、既存CI・Codecov check成功。保存済みSecretの平文は取得しない |
 
 Vercel productionの`BACKEND_API_URL=https://api.chatroomblog.com`、`NEXTAUTH_URL=https://chatroomblog.com`を確認しました。Vercelと保持中ECSタスク定義のBFF_SHARED_TOKENも一致しました。DB復元・TLS接続まで成功。Vercelからの実ログイン・CRUDは別途検証中です。
