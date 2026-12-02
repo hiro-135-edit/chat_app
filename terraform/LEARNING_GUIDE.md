@@ -90,4 +90,14 @@ terraform -chdir=terraform init -migrate-state -backend-config=backend.hcl.examp
 
 `init`はProviderとbackendの初期化、`plan`は変更予定の作成、`apply`はその反映です。`init -migrate-state`はStateの書き込みを伴います。`plan`が成功しても、スナップショットのデータ整合性や実際の通信成功は保証されません。`destroy`はこの日次運用では使いません。
 
+## MacとGitHub Actionsで同じProviderを使う
+
+`.terraform.lock.hcl`にはバージョンだけでなく、配布物の改変を検出するチェックサムも入ります。Macで作ったlockにLinux用の`h1`がなく、CIの`init -lockfile=readonly`後のvalidateで不一致になりました。次のコマンドでHashiCorp署名付きの公式配布物を照合し、両OSのhashを追加しました。検証自体は無効化していません。
+
+```bash
+terraform -chdir=terraform providers lock -platform=linux_amd64 -platform=darwin_arm64
+```
+
+3つのState構成は同じAWS Providerを固定しているため、3つのlockファイルにも同じ検証済み情報を反映しています。参考：[providers lockの公式仕様](https://developer.hashicorp.com/terraform/cli/commands/providers/lock)。
+
 参考：[Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)、[lifecycle](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle)、[import](https://developer.hashicorp.com/terraform/language/import)。実行手順は[ROLLOUT.md](ROLLOUT.md)、今回の最初の承認範囲は[PHASE1_APPROVAL.md](PHASE1_APPROVAL.md)です。
