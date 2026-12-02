@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from control import ACCOUNT, REGION, Controller, AWS, OutsideWindow, guard_plan, phase, publish, task_definition
+from control import ACCOUNT, REGION, Controller, Terraform, AWS, OutsideWindow, guard_plan, phase, publish, task_definition
 
 CONFIG = {"cluster": "chatapp-ecs", "service": "service", "db_identifier": "db", "target_group_arn": "tg", "vpc_id": "vpc", "app_route_table_id": "rtb-app",
           "log_group": "/ecs/nginx-task", "execution_role_arn": "execution", "task_role_arn": "task"}
@@ -254,6 +254,58 @@ class ControlTests(unittest.TestCase):
         with patch("control.subprocess.run", side_effect=run):
             self.assertEqual(AWS(execute=True).call("ssm", "put-parameter", payload), {"Version": 1})
         self.assertFalse(paths[0].exists())
+
+
+class ShutdownPlanTests(unittest.TestCase):
+    def exercise(self, addresses, plan_actions):
+        tf = Terraform(CONFIG, execute=True)
+        inputs, applied = [], []
+        def run(*args, capture=False):
+            if args[0] == "init": return ""
+            if args == ("show", "-json"):
+                return json.dumps({"values": {"root_module": {"resources": [{"address": a} for a in addresses]}}})
+            if args[0] == "plan":
+                path = next(x.split("=", 1)[1] for x in args if x.startswith("-var-file="))
+                inputs.append(json.loads(Path(path).read_text()))
+                return ""
+            if args[0] == "show":
+                action = plan_actions[len(inputs) - 1]
+                changes = [] if action is None else [{"type": "aws_eip", "address": "aws_eip.nat[0]", "change": {"actions": [action]}}]
+                return json.dumps({"resource_changes": changes})
+            if args[0] == "apply": applied.append(inputs[-1]); return ""
+            raise AssertionError(args)
+        tf.run = run
+        return tf, inputs, applied
+
+    def test_nat_is_removed_before_a_fresh_eip_release_plan(self):
+        tf, inputs, applied = self.exercise(["aws_nat_gateway.app[0]", "aws_eip.nat[0]"], ["no-op", "delete"])
+        tf.reconcile(False)
+        self.assertEqual([x["retain_nat_eip"] for x in applied], [True, False])
+        self.assertTrue(all(not x["enabled"] for x in inputs))
+
+    def test_repeated_stop_does_not_allocate_an_eip(self):
+        tf, inputs, applied = self.exercise([], [None])
+        tf.reconcile(False)
+        self.assertEqual(len(applied), 1)
+        self.assertFalse(inputs[0]["retain_nat_eip"])
+
+    def test_resume_after_nat_deletion_only_releases_remaining_eip(self):
+        tf, inputs, applied = self.exercise(["aws_eip.nat[0]"], ["delete"])
+        tf.reconcile(False)
+        self.assertEqual(len(applied), 1)
+        self.assertFalse(inputs[0]["retain_nat_eip"])
+
+    def test_stale_state_does_not_recreate_an_externally_removed_eip(self):
+        tf, inputs, applied = self.exercise(["aws_nat_gateway.app[0]", "aws_eip.nat[0]"], ["create", None])
+        tf.reconcile(False)
+        self.assertEqual(len(inputs), 2)
+        self.assertEqual(len(applied), 1)
+        self.assertFalse(applied[0]["retain_nat_eip"])
+
+    def test_any_creation_in_final_shutdown_plan_is_rejected(self):
+        tf, _, applied = self.exercise([], ["create"])
+        with self.assertRaisesRegex(RuntimeError, "Shutdown must not create"): tf.reconcile(False)
+        self.assertEqual(applied, [])
 
 
 if __name__ == "__main__": unittest.main()

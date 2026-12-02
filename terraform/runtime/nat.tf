@@ -1,6 +1,6 @@
 # One Public NAT in AZ 1a. ECS and RDS retain private addresses.
 resource "aws_eip" "nat" {
-  count  = var.enabled ? 1 : 0
+  count  = var.enabled || var.retain_nat_eip ? 1 : 0
   domain = "vpc"
   tags   = { Name = "chatapp-runtime-nat" }
 }

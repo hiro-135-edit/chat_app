@@ -20,6 +20,12 @@ variable "enabled" {
   default     = false
 }
 
+variable "retain_nat_eip" {
+  description = "Shutdown intermediate step only: remove NAT first, then refresh and release its EIP."
+  type        = bool
+  default     = false
+}
+
 variable "config" {
   type = object({
     aws_account_id     = string

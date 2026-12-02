@@ -1,6 +1,29 @@
 # 検証記録と実AWSの受入手順
 
-2026-12-01時点。**承認済みのS3・IAM作成とState移行を実施しました。アプリの実AWS起動・停止・再デプロイは未実施です。** 第1段階の結果は[PHASE1_APPROVAL.md](PHASE1_APPROVAL.md)に記録しています。
+2026-12-02更新。最新の稼働状態は[INFRA_STATUS.md](../INFRA_STATUS.md)を参照してください。包括承認と管理解除の明示承認を受け、AWSへの反映と実機検証を進めています。
+
+## 実環境の結果（12月2日）
+
+| 検証 | 結果 |
+|---|---|
+| State／管理移管／復元 | 3 StateをS3管理、2 CFN stack管理解除、既存実体import・RDSコピー復元完了 |
+| DB | private FargateからTLS、17.12、users 8／rooms 6／messages 38／identities 2、pending migrationなし |
+| 本番起動 | ECS 1タスク、ALB healthy、HTTPS ready=200 |
+| Vercel | メールpasswordログインとルーム／メッセージCRUD成功。作成した検証データは削除済み |
+| 認可 | 未ログインのルーム詳細・作成は401 |
+| OAuth | Google/X認証画面へのredirect成功。本人ログイン完了と旧Google Secret失効確認はユーザー指示でスキップ |
+| 稼働中deploy | GitHub Actionsから新revisionへ更新、希望数1のまま成功 |
+| 全停止 | ECSサービスACTIVE・0タスク・ALB接続なし、RDS stopped、ALB/NAT/EIP/route/Aliasなし。Gatewayと原本snapshot保持 |
+| 停止中deploy | run 46825503286成功。ALBなし・0タスクを保ったままchatapp:3を登録 |
+| Actions起動 | runtime OIDC成功。EIP属性の参照権限不足を検出し、policy 1個の更新planを反映。部分作成物の片付けも確認。再実行成功、ECS healthy／HTTPS 200 |
+| CI | frontend/backend成功、Terraform validate／plan成功。Pythonは追加ケースを含め37件、runtime mockは6件成功 |
+| 実時刻の夜間／日曜 | 12月2日21時台は停止を確認。日曜の実運用は未観測 |
+
+停止時のEIP接続解除エラーは、最新状態のplanで再実行して復旧済みです。自動処理をNAT削除とEIP解放の2段階へ修正しました。修正後の稼働中NATからの連続停止は、次の稼働日に追加確認が必要です。
+
+## 以下は準備段階の記録（12月1日）
+
+この節以降の「未実施」「承認後」は当時の状態・手順です。現時点の未完了項目を示すものではありません。第1段階の詳細は[PHASE1_APPROVAL.md](PHASE1_APPROVAL.md)にあります。
 
 ## 実施済み
 

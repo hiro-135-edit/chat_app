@@ -57,3 +57,24 @@ run "closing_removes_previously_created_runtime" {
     error_message = "After opening, the closing plan must remove every daily resource including the EIP."
   }
 }
+
+run "shutdown_first_removes_nat_and_retains_eip" {
+  command = apply
+  variables {
+    enabled        = false
+    retain_nat_eip = true
+  }
+  assert {
+    condition     = length(aws_nat_gateway.app) == 0 && length(aws_eip.nat) == 1 && length(aws_lb.app) == 0
+    error_message = "First remove NAT and ALB while retaining the existing EIP."
+  }
+}
+
+run "shutdown_then_releases_eip" {
+  command = apply
+  variables { enabled = false }
+  assert {
+    condition     = length(aws_eip.nat) == 0 && length(aws_nat_gateway.app) == 0
+    error_message = "The final shutdown step must release the EIP."
+  }
+}

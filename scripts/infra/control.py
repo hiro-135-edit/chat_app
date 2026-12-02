@@ -104,14 +104,33 @@ class Terraform:
         self.run("init", "-input=false", f"-backend-config=bucket={bucket}",
                  "-backend-config=key=runtime/terraform.tfstate", f"-backend-config=region={REGION}",
                  "-backend-config=encrypt=true", "-backend-config=use_lockfile=true", "-lockfile=readonly")
+        retain_steps = [False]
+        if not enabled:
+            state = json.loads(self.run("show", "-json", capture=True))
+            addresses = {r["address"] for r in state.get("values", {}).get("root_module", {}).get("resources", [])}
+            if {"aws_nat_gateway.app[0]", "aws_eip.nat[0]"} <= addresses:
+                # Provider 6.74.0 otherwise tries to detach the now-deleted NAT
+                # association from stale plan data. Refresh EIP after NAT deletion
+                # instead of granting account-wide DisassociateAddress permission.
+                retain_steps = [True, False]
+        for retain in retain_steps:
+            self.apply_plan(enabled, retain)
+
+    def apply_plan(self, enabled, retain):
         # The plan contains only non-secret runtime metadata; do not upload it or commit it.
         with tempfile.TemporaryDirectory(prefix="chatapp-plan-") as folder:
             inputs = Path(folder) / "input.json"
-            inputs.write_text(json.dumps({"config": self.config, "enabled": enabled}))
+            inputs.write_text(json.dumps({"config": self.config, "enabled": enabled, "retain_nat_eip": retain}))
             inputs.chmod(0o600)
             plan = str(Path(folder) / "runtime.tfplan")
             self.run("plan", "-input=false", "-lock-timeout=120s", f"-var-file={inputs}", f"-out={plan}")
-            guard_plan(json.loads(self.run("show", "-json", plan, capture=True)), "runtime")
+            planned = json.loads(self.run("show", "-json", plan, capture=True))
+            guard_plan(planned, "runtime")
+            if not enabled and any("create" in r["change"]["actions"] for r in planned.get("resource_changes", []) if r.get("mode") != "data"):
+                if retain:
+                    print("NAT/EIP already absent; skip the intermediate shutdown plan")
+                    return
+                raise RuntimeError("Shutdown must not create runtime resources")
             if enabled and phase() == "off":
                 raise OutsideWindow("Time window closed after plan")
             self.run("apply", "-input=false", "-lock-timeout=120s", plan)

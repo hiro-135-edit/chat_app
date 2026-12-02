@@ -1,8 +1,8 @@
 # インフラ移行の現在地
 
-更新：2026年12月2日（日本時間）。対象：`chatapp`／AWS `204681964164`／東京。
+更新：2026年12月2日21時台（日本時間）。対象：`chatapp`／AWS `204681964164`／東京。
 
-**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。本番のログイン・CRUD・稼働中deployを検証済みです。AWS停止・再起動の検証中で、定期実行フラグはまだ無効です。**
+**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。本番ログイン・CRUD、Actionsからの再起動を検証済みです。現在は営業時間外のため停止中。EIP削除の問題を修正し、定期運用の有効化を準備しています。**
 
 ## 完了・検証済み
 
@@ -20,12 +20,12 @@
 | GitHub | `108fb76`、`f007d2f`をmainへPush。アプリfrontend/backend CI成功。ECR公開・release登録成功（`chatapp:1`）。Vercel deployment status success |
 | Terraform CI | Linux checksumを公式配布物で追加。必要な参照権限2項目をplan/apply roleへ追加し、validate・plan成功。IAM修正planはpolicy 2更新のみ |
 
-RDSは初回gp3最適化を完了して`available`です。最適化中の`storage-optimization`でも接続を検証しました。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。停止可能かは別途検証します。
+RDSは初回gp3最適化を完了し、現在は`stopped`です。最適化中の`storage-optimization`でも接続を検証しました。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。停止可能かは別途検証します。
 
 ## 現在の稼働状態・未完了
 
 - ECS 1タスク・ALB healthy・HTTPS ready=200を確認。Vercel経由の新規登録、メール／passwordログイン、ルーム作成／参照／削除、メッセージ作成／参照／更新／削除が成功。検証用ユーザーを含め作成したデータは削除済みです。
-- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDSもstoppedまで確認して停止検証を完了。Actions run `46826405614`で再起動中です。
+- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDSもstoppedまで確認して停止検証を完了。Actions run `46826405614`の再試行で再起動成功。新ALB・NAT・EIPと新ALBへのAliasを確認し、HTTPS ready=200。Actions停止時にEIPの古い接続IDで権限エラーとなりましたが、状態再取得後の再実行で解放成功（run `46829005718` attempt 2）。現在はALB・NAT・EIPなしです。
 - ALBなしのアプリdeploy（run `46825503286`）成功。release `chatapp:3`だけを登録し、serviceは`chatapp:2`・0タスク・接続なしを維持。
 - Google/Xは認証画面へのredirectまで確認。ご本人のログイン完了と旧Google Secret失効確認は、ユーザーの指示によりスキップ（未検証）です。
 - `INFRA_AUTOMATION_ENABLED=true`でアプリの公開処理を有効化していますが、workflowを有効にしてOIDCで手動status成功。**INFRA_SCHEDULE_ENABLED=false**で定期実行のみ止めています。受入検証後にtrueへ変更します。
@@ -64,7 +64,7 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 - Vercel productionのOAuth／NextAuth／BFF値は調査した履歴と不一致。全経路での非漏えいを保証するものではありません。
 - GitHub Secret名の一覧は`AWS_GITHUB_ACTIONS_ROLE_ARN`のみ。値の取得は行っていません。AWS認証はOIDCで成功。既存Codecov checkも成功。
 - `db/.env.db`・`nginx/certs/key.pem`のGit追跡解除はPush済み。過去のblobは残ります。force pushは行っていません。
-- 値はコード・plan・チャットに出さず、SSMとGit除外・権限600の入力を使用。作業終了時に一時秘密値ファイルを処分します。
+- 値はコード・plan・チャットに出さず、SSMとGit除外・権限600の入力を使用。適用済みの一時秘密値ファイルは削除しました。現用値はSSMに保管しています。
 
 詳細：[CREDENTIAL_ROTATION.md](terraform/CREDENTIAL_ROTATION.md)、[SECURITY.md](terraform/SECURITY.md)。
 
@@ -72,8 +72,8 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 
 | 範囲 | 確認結果 |
 |---|---|
-| Terraform | 3構成fmt／validate、runtime mock 4件成功。persistent反映後plan変更なし。GitHub validate／plan成功 |
-| Python運用処理 | 32件成功。時間境界、依存関係、実タスク停止待ち、夜間deploy、部分失敗、秘密値の扱いなど |
+| Terraform | 3構成fmt／validate、runtime mock 6件成功。persistent反映後plan変更なし。GitHub validate／plan成功 |
+| Python運用処理 | 37件成功。時間境界、依存関係、実タスク停止待ち、夜間deploy、部分失敗、秘密値の扱いなど |
 | バックエンド | 135 examples成功。GitHub backend CI成功 |
 | フロントエンド | 191 tests・TypeScript・lint・build成功。GitHub frontend CI成功 |
 | ローカル本番構成 | Rails／Nginx＋一時DBでready 200、時間外API 503、nginx構文成功 |
@@ -91,3 +91,9 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 - 検証項目：[VERIFICATION.md](terraform/VERIFICATION.md)
 
 ユーザーの包括承認と管理解除の明示承認に基づき進めています。既存READMEのユーザー変更を保持し、`.DS_Store`・エディター設定・coverage・`README_2.md`等の無関係な差分はコミット対象から外しています。
+
+## 21時台の停止処理修正
+
+AWS ProviderがNAT削除前のEIP接続IDで解除APIを呼ぶ問題を実機で確認しました。EIP 1個が残ったため、最新plan（EIP 1削除、接続IDなし）でActionsを再実行し、解放を確認しました。RDS・ECSは停止したままでした。
+
+今後は「NAT等を削除しEIPを一時保持 → 新しいplanでEIPを解放」の2段階です。停止済み・途中失敗・外部削除時にEIPを再作成しないテストを追加しました。修正後の連続処理を稼働中のNATから確認する試験は、営業時間外のため次の稼働・停止時に残ります。夜間に検証目的でアプリやNATを再作成しません。

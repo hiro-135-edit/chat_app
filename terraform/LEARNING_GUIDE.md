@@ -117,3 +117,13 @@ RDSの`storage-optimization`はstorage変更後の最適化中です。[AWSの�
 ECSサービスを再構築する際の初期task definitionも、実機で検証したSSM参照版`chatapp:2`へ更新しました。旧`nginx-task:16`は平文環境変数と旧DB接続情報を持つため、再構築時の初期値として使いません。既存serviceは`ignore_changes`により変更されず、起動時には運用処理がSSMにある最新releaseへ揃えます。変更後planも差分なしです。
 
 実際のruntime roleではEIP作成後の`ec2:DescribeAddressesAttribute`が不足していました。[AWS Provider 6.74.0のEIP実装](https://github.com/hashicorp/terraform-provider-aws/blob/v6.74.0/internal/service/ec2/ec2_eip.go)が逆引きDNS属性を読むためです。CloudTrailの拒否とIAM simulationで確認し、runtime roleの参照policyだけを更新しました。plan／apply roleの権限と同様に、ローカルの管理者権限で成功することと、CI用の最小権限で成功することは別の検証です。
+
+## NAT削除後にEIPを解放する理由
+
+実AWSの停止で、NATの削除は成功しても、同じplanに残る古いEIPの`association_id`を使ってProviderが`DisassociateAddress`を呼び、権限エラーになりました。実際にはNAT削除により接続は解除済みでした。AWSで状態を再取得したplanを作り直すと、追加権限なしでEIPを解放できました。
+
+日次停止では`retain_nat_eip=true`を一時的に使い、ALB・NAT・route・Alias等を削除してEIPを残します。次に`retain_nat_eip=false`の新しいplanを作り、最新状態でEIPだけを解放します。この変数は夜間にEIPを維持する設定ではなく、1回の停止処理の途中だけの設定です。
+
+StateにNATとEIPの両方がある場合だけ2段階にし、すでに停止済みの場合は通常の差分なしplanを1回実行します。外部削除でStateが古い場合も、停止planに作成が含まれたら中間段階を飛ばし、最終停止planの作成は拒否します。これにより、20分間隔の停止確認でEIPを作り直すことを防ぎます。途中失敗時は通常の`reconcile`または`stop`で再開でき、`destroy`やState削除は不要です。
+
+この順序は[ProviderのEIP削除実装](https://github.com/hashicorp/terraform-provider-aws/blob/v6.74.0/internal/service/ec2/ec2_eip.go)と実AWSのエラーに基づきます。広範囲のIP接続解除権限はCI roleに追加していません。
