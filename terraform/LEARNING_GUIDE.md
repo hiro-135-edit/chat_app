@@ -127,3 +127,5 @@ ECSサービスを再構築する際の初期task definitionも、実機で検�
 StateにNATとEIPの両方がある場合だけ2段階にし、すでに停止済みの場合は通常の差分なしplanを1回実行します。外部削除でStateが古い場合も、停止planに作成が含まれたら中間段階を飛ばし、最終停止planの作成は拒否します。これにより、20分間隔の停止確認でEIPを作り直すことを防ぎます。途中失敗時は通常の`reconcile`または`stop`で再開でき、`destroy`やState削除は不要です。
 
 この順序は[ProviderのEIP削除実装](https://github.com/hashicorp/terraform-provider-aws/blob/v6.74.0/internal/service/ec2/ec2_eip.go)と実AWSのエラーに基づきます。広範囲のIP接続解除権限はCI roleに追加していません。
+
+EIPの`count = var.enabled || var.retain_nat_eip ? 1 : 0`では、`||`は論理OR（どちらかがtrue）、`? 1 : 0`は条件によって個数を選ぶ式です。通常稼働か停止の中間段階だけEIPを1個管理し、最終停止では0個にします。
