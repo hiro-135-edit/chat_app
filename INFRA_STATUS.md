@@ -2,7 +2,7 @@
 
 更新：2026年12月2日21時台（日本時間）。対象：`chatapp`／AWS `204681964164`／東京。
 
-**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。本番ログイン・CRUD、Actionsからの再起動を検証済みです。現在は営業時間外のため停止中。EIP削除の問題を修正し、定期運用の有効化を準備しています。**
+**CloudFormationからの管理移管、RDS復元、永続・runtime基盤の構築、SSM登録、Pushを完了しました。本番ログイン・CRUD、Actionsからの再起動を検証済みです。現在は営業時間外のため停止中。EIP削除の問題を修正し、定期運用を有効化しました。次回は12月3日06:00準備開始・07:00 API公開の予定です。**
 
 ## 完了・検証済み
 
@@ -17,18 +17,18 @@
 | runtime | ALB・HTTPS/HTTP Listener・NAT 1台・EIP・アプリ用default route・API Aliasを作成。blackholeを修復。HTTP 301／HTTPS到達確認 |
 | Endpoint | S3 Gatewayを永続化。Interface Endpoint 0 |
 | 機密情報 | DB master password、Rails/JWT署名鍵を新規生成。SSM Standard SecureString 4個へ登録。BFF共有トークンはVercel現用と一致を維持。task definitionは秘密値のARNだけを参照 |
-| GitHub | `108fb76`、`f007d2f`をmainへPush。アプリfrontend/backend CI成功。ECR公開・release登録成功（`chatapp:1`）。Vercel deployment status success |
-| Terraform CI | Linux checksumを公式配布物で追加。必要な参照権限2項目をplan/apply roleへ追加し、validate・plan成功。IAM修正planはpolicy 2更新のみ |
+| GitHub | 実装の最新版`617e1eb`までmainへPush。アプリCI（run 46880357117）とECR公開／夜間release登録（run 46880357111）が成功。Vercelとの実通信も検証済み |
+| Terraform CI | Linux checksumと必要な参照権限を修正。最新版のvalidate／plan成功（run 46880476263）。bootstrap・persistent・停止中runtimeのplanは変更なし |
 
-RDSは初回gp3最適化を完了し、現在は`stopped`です。最適化中の`storage-optimization`でも接続を検証しました。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。停止可能かは別途検証します。
+RDSは初回gp3最適化を完了し、現在は`stopped`です。最適化中の`storage-optimization`でも接続を検証しました。AWSが接続可能とする状態で、実接続も成功しました。起動判定にこの状態を追加し、ALBのDB接続ヘルスチェックで最終確認します。available状態からの停止・再起動も実機で確認済みです。
 
 ## 現在の稼働状態・未完了
 
-- ECS 1タスク・ALB healthy・HTTPS ready=200を確認。Vercel経由の新規登録、メール／passwordログイン、ルーム作成／参照／削除、メッセージ作成／参照／更新／削除が成功。検証用ユーザーを含め作成したデータは削除済みです。
-- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDSもstoppedまで確認して停止検証を完了。Actions run `46826405614`の再試行で再起動成功。新ALB・NAT・EIPと新ALBへのAliasを確認し、HTTPS ready=200。Actions停止時にEIPの古い接続IDで権限エラーとなりましたが、状態再取得後の再実行で解放成功（run `46829005718` attempt 2）。現在はALB・NAT・EIPなしです。
+- 稼働中の検証では、ECS 1タスク・ALB healthy・HTTPS ready=200を確認。Vercel経由の新規登録、メール／passwordログイン、ルーム作成／参照／削除、メッセージ作成／参照／更新／削除が成功。検証用ユーザーを含め作成したデータは削除済みです。
+- runtime 7資源の削除と、ALB・NAT・EIP・default route残存なしを確認。ECSサービスはACTIVEのまま0タスク、ALB接続なし。S3 Gatewayはavailableで保持。RDSもstoppedまで確認して停止検証を完了。Actions run `46826405614`の再試行で再起動成功。新ALB・NAT・EIPと新ALBへのAliasを確認し、HTTPS ready=200。Actions停止時にEIPの古い接続IDで権限エラーとなりましたが、状態再取得後の再実行で解放成功（run `46829005718` attempt 2）。現在はALB・NAT・EIPなしです。公開IPv4の残存も0を確認しました。
 - ALBなしのアプリdeploy（run `46825503286`）成功。release `chatapp:3`だけを登録し、serviceは`chatapp:2`・0タスク・接続なしを維持。
 - Google/Xは認証画面へのredirectまで確認。ご本人のログイン完了と旧Google Secret失効確認は、ユーザーの指示によりスキップ（未検証）です。
-- `INFRA_AUTOMATION_ENABLED=true`でアプリの公開処理を有効化していますが、workflowを有効にしてOIDCで手動status成功。**INFRA_SCHEDULE_ENABLED=false**で定期実行のみ止めています。受入検証後にtrueへ変更します。
+- **INFRA_AUTOMATION_ENABLED=true、INFRA_SCHEDULE_ENABLED=true**。workflowもactiveで、定期運用を有効化しました。修正後の夜間reconcile（run 46880470533）成功。停止済みのEIP等を再作成しないことを確認。
 - `INFRA_APPLY_ENABLED=false`。永続基盤のActions applyは本番Environmentのレビュー必須・自己承認禁止・main限定です。所有者本人が開始したapplyを本人だけで承認する運用はできません。日次runtime・アプリdeployはこのEnvironmentを使いません。
 - 一時CloudFormation防護IAM roleとpolicyは削除済み。元ECSは保持されています。
 - Git履歴清掃は未実施。開発DB passwordとTLS鍵は交換済み。旧Google Secretの失効状態はご指定で未確認のままです。
@@ -77,7 +77,7 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 | バックエンド | 135 examples成功。GitHub backend CI成功 |
 | フロントエンド | 191 tests・TypeScript・lint・build成功。GitHub frontend CI成功 |
 | ローカル本番構成 | Rails／Nginx＋一時DBでready 200、時間外API 503、nginx構文成功 |
-| AWS実機 | private DB接続・TLS・データ件数・schema・ECS／ALB healthy・HTTPS・Vercel経由ログイン／CRUD・稼働中CI deploy成功。停止再起動を検証中 |
+| AWS実機 | DB・TLS・データ／schema・ECS／ALB・HTTPS・Vercelログイン／CRUD・稼働中／停止中／実時刻の夜間deploy・Actions起動／停止成功。修正後の連続停止と初回定期起動は次回確認 |
 
 ローカルの時刻差し替えテストは、実際の日曜・夜間の運用観測とは区別します。
 
@@ -97,3 +97,12 @@ GitHub実行遅延やAWSの起動・停止時間により、07:00の準備完了
 AWS ProviderがNAT削除前のEIP接続IDで解除APIを呼ぶ問題を実機で確認しました。EIP 1個が残ったため、最新plan（EIP 1削除、接続IDなし）でActionsを再実行し、解放を確認しました。RDS・ECSは停止したままでした。
 
 今後は「NAT等を削除しEIPを一時保持 → 新しいplanでEIPを解放」の2段階です。停止済み・途中失敗・外部削除時にEIPを再作成しないテストを追加しました。修正後の連続処理を稼働中のNATから確認する試験は、営業時間外のため次の稼働・停止時に残ります。夜間に検証目的でアプリやNATを再作成しません。
+
+## 残る確認と運用上の制約
+
+- 12月3日06:00の定期起動・07:00のAPI公開、次の19:00に新しい2段階停止が連続成功すること。手動Actionsでの起動、NAT削除、再planでのEIP解放は個別に実証済みです。
+- 日曜日の実時刻で停止を維持すること。曜日・時間境界の自動テストは成功しています。
+- Google/X本人ログインと旧Google Secret失効確認はご指定によりスキップ。Git履歴の書き換えも未実施です。
+- 永続基盤のActions applyは`INFRA_APPLY_ENABLED=false`。必須レビュー・自己承認禁止を維持しており、本人開始のapplyを本人だけで承認できません。日次runtime・アプリdeployは稼働しています。
+
+EIPが停止試験の不備で約5時間残存したため、その分のIPv4料金は概算0.03 USD程度（税抜、請求未確定）増えます。現在は解放済みです。State・DB storage・snapshot・ECR等の必要な固定費は残ります。

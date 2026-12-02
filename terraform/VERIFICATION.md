@@ -17,9 +17,9 @@
 | 停止中deploy | run 46825503286成功。ALBなし・0タスクを保ったままchatapp:3を登録 |
 | Actions起動 | runtime OIDC成功。EIP属性の参照権限不足を検出し、policy 1個の更新planを反映。部分作成物の片付けも確認。再実行成功、ECS healthy／HTTPS 200 |
 | CI | frontend/backend成功、Terraform validate／plan成功。Pythonは追加ケースを含め37件、runtime mockは6件成功 |
-| 実時刻の夜間／日曜 | 12月2日21時台は停止を確認。日曜の実運用は未観測 |
+| 実時刻の夜間／日曜 | 12月2日21時台のreconcile／夜間deploy成功、ECS 0・RDS stopped・runtimeなしを維持。日曜は未観測 |
 
-停止時のEIP接続解除エラーは、最新状態のplanで再実行して復旧済みです。自動処理をNAT削除とEIP解放の2段階へ修正しました。修正後の稼働中NATからの連続停止は、次の稼働日に追加確認が必要です。
+停止時のEIP接続解除エラーは、最新状態のplanで再実行して復旧済みです。自動処理をNAT削除とEIP解放の2段階へ修正しました。修正後の夜間reconcileはrun 46880470533で成功。定期運用も有効化しました。稼働中NATからの連続停止は、次の稼働日に追加確認が必要です。
 
 ## 以下は準備段階の記録（12月1日）
 
