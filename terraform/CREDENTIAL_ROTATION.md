@@ -1,6 +1,6 @@
 # 機密情報の現用確認と交換計画
 
-2026-12-01。照合は読み取りだけで実施しました。**交換・失効・Git履歴清掃は未実施です。** 値・秘密値のハッシュはこの文書に掲載していません。照合対象はローカルで参照可能なGit履歴、プロジェクト内の環境ファイル、保持中のECSタスク定義、Vercel productionです。
+2026-12-02。**RDS master passwordとRails／JWT鍵を交換し、SSM 4項目を登録しました。旧Google Secret・開発DB／TLS鍵の交換、Git履歴清掃は未完了です。** 値・秘密値のハッシュはこの文書に掲載していません。照合対象はローカルで参照可能なGit履歴、プロジェクト内の環境ファイル、保持中のECSタスク定義、Vercel productionです。
 
 | 対象 | 確認できたこと | 残る確認・対応 |
 |---|---|---|
@@ -8,13 +8,13 @@
 | Google OAuth Secret | `backend/.env.production`に履歴と同じ値が残存。Vercel productionとfrontendの現在値は履歴と不一致 | Google管理画面で旧Secretの状態を確認。現在のNextAuthはfrontend側のGoogle/X設定を参照。旧backendファイルが参照されないことも確認して整理 |
 | X/Twitter・NextAuth・BFFの秘密値 | Vercel productionに設定あり。調査した履歴の値とは不一致 | OAuthプロバイダー側の有効性・ログイン成功は未検証。履歴不一致は全経路での非漏えいを保証しない |
 | ローカルDBパスワード | `db/.env.db`の値がGit履歴と一致 | 開発DB内のユーザーパスワードと環境ファイルを対で変更。既存volumeの初期化用環境変数だけを書き換えてもDBのパスワードは変わらない |
-| RDS用DBパスワード | 保持中`nginx-task:16`のDATABASE_URL内の値は履歴と不一致 | 現在RDS本体はない。スナップショット内のユーザー・パスワードとの整合性は復元後に確認 |
-| Rails SECRET_KEY_BASE | 保持中タスク定義の値は履歴と不一致 | 平文タスク環境変数をやめ、SSMへ移す。交換時は署名済みデータへの影響を確認 |
-| JWT署名鍵 | 本番でも未設定時に既知のテスト値を使うコードを検出。保持中タスク定義に専用変数なし | ローカルコードを修正し、本番は32文字以上の`DEVISE_JWT_SECRET_KEY`を必須化。SSM参照を追加。実ECSイメージ内のコード確認・新リリースは未実施 |
+| RDS用DBパスワード | 保持中`nginx-task:16`のDATABASE_URL内の値は履歴と不一致 | 復元後にランダムな新master passwordへ変更し、SSMへ登録。private FargateからTLS接続成功。旧DB passwordは現在のDBでは無効 |
+| Rails SECRET_KEY_BASE | 保持中タスク定義の値は履歴と不一致 | 新規生成してSSMへ登録。新task definitionはARN参照。旧署名で作られたRails側のデータは再認証が必要になる場合あり |
+| JWT署名鍵 | 本番でも未設定時に既知のテスト値を使うコードを検出。保持中タスク定義に専用変数なし | 本番は32文字以上の鍵を必須化し、ランダムな新JWT鍵をSSM登録。新ECRイメージ・SSM参照のchatapp:1を公開済み |
 | 開発用TLS秘密鍵 | 現在の`nginx/certs/key.pem`が履歴の鍵と一致 | mkcertの開発用証明書・鍵を再発行してローカルNginxを切替。本番ACMとは別 |
-| GitHub Secrets | workflowから必要名を確認。AWSはOIDC、既存CIはCODECOV_TOKENを参照 | 現在のコネクターはSecrets API非対応。GitHub管理画面等で名前・更新日を確認する必要あり。GitHubから保存済みSecretの平文は取得できない |
+| GitHub Secrets | workflowから必要名を確認。AWSはOIDC、既存CIはCODECOV_TOKENを参照 | GitHub CLIでSecret名一覧を確認。AWS_GITHUB_ACTIONS_ROLE_ARNのみ。OIDC認証、既存CI・Codecov check成功。保存済みSecretの平文は取得しない |
 
-Vercel productionの`BACKEND_API_URL=https://api.chatroomblog.com`、`NEXTAUTH_URL=https://chatroomblog.com`を確認しました。Vercelと保持中ECSタスク定義のBFF_SHARED_TOKENも一致しました。ただしECSタスク0・RDS未復元のため、実通信の成功確認ではありません。
+Vercel productionの`BACKEND_API_URL=https://api.chatroomblog.com`、`NEXTAUTH_URL=https://chatroomblog.com`を確認しました。Vercelと保持中ECSタスク定義のBFF_SHARED_TOKENも一致しました。DB復元・TLS接続まで成功。Vercelからの実ログイン・CRUDは別途検証中です。
 
 照合用に取得したVercel環境変数は権限600の一時ファイルで処理し、照合後に削除しました。値をチャット・ログ・Gitへ出していません。認証応答本文とリダイレクト先を出力するNextAuthのデバッグログもローカルコードから除去しました。
 
@@ -25,7 +25,7 @@ Vercel productionの`BACKEND_API_URL=https://api.chatroomblog.com`、`NEXTAUTH_U
 - GitHub：AWSアクセスキーを保存せずOIDCを利用。CODECOV_TOKEN等、CIが必要なものだけSecretsへ保存する。
 - 開発環境：Git除外されたローカル環境ファイル・秘密鍵。Stateと秘密値の入力ファイルもGitへ登録しない。
 
-## 承認前に具体化する交換順序
+## 交換の順序と残る対応
 
 1. AWSキーの所有者を管理者権限で確認する。現在のCLI認証を巻き込まない切替先（OIDCまたは既存の管理者セッション）を検証し、対象キーを特定した失効計画を提示する。所有者未確認のキーを削除しない。
 2. Google/X管理画面で旧Secretの有効状態を確認する。新旧併存が可能なら、新Secretを作成 → Vercel設定更新 → 承認したproduction再デプロイ → OAuthログイン確認 → 旧Secret失効の順に進める。再生成時に即時無効化される方式なら、先に停止時間を合意する。
@@ -36,9 +36,9 @@ Vercel productionの`BACKEND_API_URL=https://api.chatroomblog.com`、`NEXTAUTH_U
 
 一つの操作で複数サービスのSecretを同時に切り替えることはできません。どのサービスまで更新できたかを名前とversionだけで記録し、失敗時は不一致の状態でECSを起動しません。漏えいした旧値へ安易に戻さず、更新を完了できるまで停止を維持します。
 
-## 実行コマンドの形（未承認・未実行）
+## 実行コマンドの形（DB変更・SSM初回登録は実施済み）
 
-値を引数に直接書きません。具体的な対象・入力内容の項目・影響を提示して承認後に、権限600の入力ファイルや標準入力を使用します。
+値を引数に直接書かず、権限600の入力ファイルや標準入力を使用します。以下は形式の説明です。SSM初回登録を再実行して既存値を上書きしないでください。
 
 ```bash
 # AWSキー：所有者と対象キーを確定してから。IDは秘密値と別だが文書へ転記しない

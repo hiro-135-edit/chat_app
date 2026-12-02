@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     try {
       raw = bodyText ? JSON.parse(bodyText) : {};
     } catch {
-      console.error("[BFF signup] bad json body:", bodyText.slice(0, 200));
+      console.error("[BFF signup] invalid JSON");
       return NextResponse.json(
         { error: "Request body must be JSON" },
         { status: 400 },
@@ -47,12 +47,7 @@ export async function POST(req: Request) {
     console.error(
       "[BFF signup] upstream status:",
       r.status,
-      "ct:",
-      ct,
-      "loc:",
-      loc,
     );
-    console.error("[BFF signup] upstream body(head):", text.slice(0, 300));
 
     if (ct.includes("application/json")) {
       return new NextResponse(text, {
@@ -70,8 +65,8 @@ export async function POST(req: Request) {
       },
       { status: r.status },
     );
-  } catch (e) {
-    console.error("[BFF signup] exception:", e);
+  } catch {
+    console.error("[BFF signup] request failed");
     return NextResponse.json({ error: "BFF internal error" }, { status: 500 });
   }
 }

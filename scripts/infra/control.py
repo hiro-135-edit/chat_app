@@ -18,6 +18,8 @@ REGION = "ap-northeast-1"
 CONFIG_PARAMETER = "/chatapp/infra/runtime-config"
 RELEASE_PARAMETER = "/chatapp/infra/release"
 RUNTIME_TYPES = {"aws_lb", "aws_lb_listener", "aws_route53_record", "aws_eip", "aws_nat_gateway", "aws_route"}
+# Storage optimization permits queries; ALB /health/ready still verifies a real DB connection.
+DB_SERVING_STATES = {"available", "storage-optimization"}
 
 
 def phase(now=None):
@@ -199,11 +201,11 @@ class Controller:
         state = self.db_status()
         if state == "stopped":
             self.aws.call("rds", "start-db-instance", {"DBInstanceIdentifier": self.c["db_identifier"]})
-        elif state not in {"available", "starting", "backing-up", "modifying"}:
+        elif state not in DB_SERVING_STATES | {"starting", "backing-up", "modifying"}:
             raise RuntimeError("RDS cannot start from state: " + state)
         self.tf.reconcile(True)
         self.wait(self.runtime_ready, "ALB, NAT available and active egress route", opening=True)
-        self.wait(lambda: self.db_status() == "available", "RDS available", opening=True)
+        self.wait(lambda: self.db_status() in DB_SERVING_STATES, "RDS ready for connections", opening=True)
         self.require_window()
         service = self.service()
         attachment = [{"targetGroupArn": self.c["target_group_arn"], "containerName": "nginx", "containerPort": 80}]
@@ -342,7 +344,7 @@ def publish(aws, config, rails, nginx, commit, sequence, controller):
     if service["desiredCount"] == 0 or not service.get("loadBalancers"):
         print("Release saved for next startup; service stopped/detached")
         return
-    if controller.db_status() != "available" or not controller.runtime_ready():
+    if controller.db_status() not in DB_SERVING_STATES or not controller.runtime_ready():
         raise RuntimeError("Release saved; deployment deferred because dependencies are unavailable")
     if phase(controller.clock()) != "open":
         return

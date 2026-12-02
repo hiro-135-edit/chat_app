@@ -93,6 +93,23 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(aws.s["status"], "ACTIVE")
         self.assertEqual(aws.db, "stopped")
 
+    def test_storage_optimization_can_serve_and_deploy_after_dependency_checks(self):
+        c, aws, events = self.setup_controller("2026-12-01T10:00:00+09:00")
+        aws.db = "storage-optimization"
+        c.start()
+        self.assertEqual(aws.s["desiredCount"], 1)
+        self.assertFalse(any(op == "start-db-instance" for op, _ in events))
+        events.clear(); self.publish(c, aws)
+        updates = [p for op, p in events if op == "update-service"]
+        self.assertEqual(len(updates), 1)
+        self.assertNotIn("desiredCount", updates[0])
+
+    def test_unknown_database_state_does_not_create_runtime(self):
+        c, aws, events = self.setup_controller()
+        aws.db = "inaccessible-encryption-credentials"
+        with self.assertRaisesRegex(RuntimeError, "RDS cannot start"): c.start()
+        self.assertNotIn(("terraform", True), events)
+
     def test_stopping_twice_is_safe(self):
         c, aws, events = self.setup_controller()
         c.stop(); c.stop()

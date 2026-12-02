@@ -101,3 +101,11 @@ terraform -chdir=terraform providers lock -platform=linux_amd64 -platform=darwin
 3つのState構成は同じAWS Providerを固定しているため、3つのlockファイルにも同じ検証済み情報を反映しています。参考：[providers lockの公式仕様](https://developer.hashicorp.com/terraform/cli/commands/providers/lock)。
 
 参考：[Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)、[lifecycle](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle)、[import](https://developer.hashicorp.com/terraform/language/import)。実行手順は[ROLLOUT.md](ROLLOUT.md)、今回の最初の承認範囲は[PHASE1_APPROVAL.md](PHASE1_APPROVAL.md)です。
+
+## 実環境で分かった参照権限とRDS状態
+
+Terraformの`plan`も、AWSの実物を読み取るrefreshを行います。S3 Gatewayの確認には`ec2:DescribePrefixLists`、SSMの設定確認には`ssm:DescribeParameters`が必要でした。秘密値の取得権限を増やさず、plan／apply roleだけに追加しています。`concat`は配列の連結、`contains`は要素の有無、`条件 ? 真の場合 : 偽の場合`は条件式です。`for_each`で共通化したroleにも、用途に応じた権限差を持たせられます。
+
+RDSの`storage-optimization`はstorage変更後の最適化中です。[AWSの仕様](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIOPS.gp3.html)ではDB接続は可能なので、起動・deployでは`available`とともに受け入れます。ただし状態名だけで正常とは判断せず、Railsの`/health/ready`による実DB接続とALBのhealthyを待ちます。停止APIを呼べる状態かは別に扱います。
+
+復元後はprivate subnetの一時Fargateタスクから読み取り専用でDBに接続し、TLS、テーブル、件数、未適用migrationを確認しました。今回のsnapshotはDB名が`postgres`でした。`database.yml`の見た目の名前だけで決めず、接続URLと実DBを照合します。検査のためにRDSをpublicへ変更する必要はありません。
