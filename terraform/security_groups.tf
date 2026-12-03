@@ -36,15 +36,6 @@ resource "aws_vpc_security_group_ingress_rule" "ecs_http" {
   referenced_security_group_id = aws_security_group.main["alb"].id
 }
 
-# Preserve this existing rule during adoption; a later tightening is a separate change.
-resource "aws_vpc_security_group_ingress_rule" "ecs_self_https" {
-  security_group_id            = aws_security_group.main["ecs"].id
-  ip_protocol                  = "tcp"
-  from_port                    = 443
-  to_port                      = 443
-  referenced_security_group_id = aws_security_group.main["ecs"].id
-}
-
 resource "aws_vpc_security_group_egress_rule" "ecs" {
   security_group_id = aws_security_group.main["ecs"].id
   ip_protocol       = "-1"

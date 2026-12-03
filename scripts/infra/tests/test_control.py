@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control import ACCOUNT, REGION, Controller, Terraform, AWS, OutsideWindow, guard_plan, phase, publish, task_definition
 
-CONFIG = {"cluster": "chatapp-ecs", "service": "service", "db_identifier": "db", "target_group_arn": "tg", "vpc_id": "vpc", "app_route_table_id": "rtb-app",
+CONFIG = {"cluster": "chatapp-ecs", "service": "service", "db_identifier": "db", "target_group_arn": "tg", "vpc_id": "vpc", "public_route_table_id": "rtb-public", "internet_gateway_id": "igw", "ecs_subnet_ids": ["subnet-public"], "ecs_sg_id": "sg-ecs",
           "log_group": "/ecs/nginx-task", "execution_role_arn": "execution", "task_role_arn": "task"}
 ARN = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task-definition/chatapp:1"
 
@@ -19,6 +19,7 @@ class FakeAWS:
         self.events = events
         self.db = "stopped"
         self.s = {"status": "ACTIVE", "desiredCount": 0, "runningCount": 0, "pendingCount": 0,
+                  "networkConfiguration": {"awsvpcConfiguration": {"subnets": ["subnet-public"], "securityGroups": ["sg-ecs"], "assignPublicIp": "ENABLED"}},
                   "taskDefinition": ARN, "loadBalancers": [], "deployments": [{"rolloutState": "COMPLETED"}]}
         self.lb = False
         self.sequence = 0
@@ -39,9 +40,8 @@ class FakeAWS:
         elif op == "list-tasks": return {"taskArns": []}
         elif op == "describe-target-groups": return {"TargetGroups": [{"LoadBalancerArns": ["lb"] if self.lb else []}]}
         elif op == "describe-load-balancers": return {"LoadBalancers": [{"State": {"Code": "active"}}]}
-        elif op == "describe-nat-gateways": return {"NatGateways": [{"NatGatewayId": "nat-new", "State": "available" if self.lb else "deleted"}]}
-        elif op == "describe-route-tables": return {"RouteTables": [{"Routes": [{"DestinationCidrBlock": "0.0.0.0/0", "NatGatewayId": "nat-new", "State": "active"}] if self.lb else []}]}
-        elif op == "describe-addresses": return {"Addresses": []}
+        elif op == "describe-route-tables": return {"RouteTables": [{"Routes": [{"DestinationCidrBlock": "0.0.0.0/0", "GatewayId": "igw", "State": "active"}] if self.lb else []}]}
+        elif op == "describe-network-interfaces": return {"NetworkInterfaces": []}
         elif op == "describe-target-health": return {"TargetHealthDescriptions": [{"TargetHealth": {"State": "healthy"}}]}
         elif op == "register-task-definition": return {"taskDefinition": {"taskDefinitionArn": ARN}}
         elif op == "put-parameter": pass
@@ -138,7 +138,7 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(aws.s["desiredCount"], 0)
         self.assertEqual(aws.db, "stopped")
 
-    def test_drain_failure_keeps_nat_and_database(self):
+    def test_drain_failure_keeps_alb_and_database(self):
         c, aws, events = self.setup_controller()
         c.drain = Mock(side_effect=RuntimeError("tasks still running"))
         with self.assertRaises(RuntimeError): c.stop()
@@ -209,22 +209,22 @@ class ControlTests(unittest.TestCase):
         original = aws.call
         def response(service, op, payload=None):
             if op == "describe-route-tables":
-                return {"RouteTables": [{"Routes": [{"DestinationCidrBlock": "0.0.0.0/0", "NatGatewayId": "nat-old", "State": "blackhole"}]}]}
+                return {"RouteTables": [{"Routes": [{"DestinationCidrBlock": "0.0.0.0/0", "GatewayId": "igw", "State": "blackhole"}]}]}
             return original(service, op, payload)
         aws.call = response
         self.assertFalse(c.runtime_ready())
 
-    def test_orphan_eip_is_reported_and_db_still_stops(self):
+    def test_orphan_task_public_ip_is_reported_and_db_still_stops(self):
         c, aws, _ = self.setup_controller(); aws.db = "available"
         original = aws.call
         def response(service, op, payload=None):
-            if op == "describe-addresses": return {"Addresses": [{"AllocationId": "eip-orphan"}]}
+            if op == "describe-network-interfaces": return {"NetworkInterfaces": [{"Association": {"PublicIp": "203.0.113.1"}}]}
             return original(service, op, payload)
         aws.call = response
         with self.assertRaisesRegex(RuntimeError, "remains"): c.stop()
         self.assertEqual(aws.db, "stopped")
 
-    def test_stopping_task_outside_running_list_delays_nat_deletion(self):
+    def test_stopping_task_outside_running_list_delays_alb_deletion(self):
         c, aws, events = self.setup_controller(); c.start(); events.clear()
         original = aws.call
         task_state = {"lastStatus": "STOPPING"}
@@ -256,56 +256,46 @@ class ControlTests(unittest.TestCase):
         self.assertFalse(paths[0].exists())
 
 
-class ShutdownPlanTests(unittest.TestCase):
-    def exercise(self, addresses, plan_actions):
+class RuntimePlanTests(unittest.TestCase):
+    def exercise(self, action):
         tf = Terraform(CONFIG, execute=True)
-        inputs, applied = [], []
+        applied = []
         def run(*args, capture=False):
-            if args[0] == "init": return ""
-            if args == ("show", "-json"):
-                return json.dumps({"values": {"root_module": {"resources": [{"address": a} for a in addresses]}}})
-            if args[0] == "plan":
-                path = next(x.split("=", 1)[1] for x in args if x.startswith("-var-file="))
-                inputs.append(json.loads(Path(path).read_text()))
-                return ""
+            if args[0] in {"init", "plan"}: return ""
             if args[0] == "show":
-                action = plan_actions[len(inputs) - 1]
-                changes = [] if action is None else [{"type": "aws_eip", "address": "aws_eip.nat[0]", "change": {"actions": [action]}}]
-                return json.dumps({"resource_changes": changes})
-            if args[0] == "apply": applied.append(inputs[-1]); return ""
+                return json.dumps({"resource_changes": [{"type": "aws_lb", "address": "aws_lb.app[0]", "change": {"actions": [action]}}]})
+            if args[0] == "apply": applied.append(True); return ""
             raise AssertionError(args)
         tf.run = run
-        return tf, inputs, applied
+        return tf, applied
 
-    def test_nat_is_removed_before_a_fresh_eip_release_plan(self):
-        tf, inputs, applied = self.exercise(["aws_nat_gateway.app[0]", "aws_eip.nat[0]"], ["no-op", "delete"])
+    def test_repeated_stop_is_safe(self):
+        tf, applied = self.exercise("no-op")
+        tf.reconcile(False); tf.reconcile(False)
+        self.assertEqual(len(applied), 2)
+
+    def test_shutdown_deletes_alb(self):
+        tf, applied = self.exercise("delete")
         tf.reconcile(False)
-        self.assertEqual([x["retain_nat_eip"] for x in applied], [True, False])
-        self.assertTrue(all(not x["enabled"] for x in inputs))
+        self.assertEqual(applied, [True])
 
-    def test_repeated_stop_does_not_allocate_an_eip(self):
-        tf, inputs, applied = self.exercise([], [None])
-        tf.reconcile(False)
-        self.assertEqual(len(applied), 1)
-        self.assertFalse(inputs[0]["retain_nat_eip"])
-
-    def test_resume_after_nat_deletion_only_releases_remaining_eip(self):
-        tf, inputs, applied = self.exercise(["aws_eip.nat[0]"], ["delete"])
-        tf.reconcile(False)
-        self.assertEqual(len(applied), 1)
-        self.assertFalse(inputs[0]["retain_nat_eip"])
-
-    def test_stale_state_does_not_recreate_an_externally_removed_eip(self):
-        tf, inputs, applied = self.exercise(["aws_nat_gateway.app[0]", "aws_eip.nat[0]"], ["create", None])
-        tf.reconcile(False)
-        self.assertEqual(len(inputs), 2)
-        self.assertEqual(len(applied), 1)
-        self.assertFalse(applied[0]["retain_nat_eip"])
-
-    def test_any_creation_in_final_shutdown_plan_is_rejected(self):
-        tf, _, applied = self.exercise([], ["create"])
+    def test_shutdown_creation_rejected(self):
+        tf, applied = self.exercise("create")
         with self.assertRaisesRegex(RuntimeError, "Shutdown must not create"): tf.reconcile(False)
         self.assertEqual(applied, [])
+
+    def test_nat_eip_and_route_are_rejected(self):
+        for kind in ["aws_nat_gateway", "aws_eip", "aws_route"]:
+            with self.subTest(kind=kind), self.assertRaises(RuntimeError):
+                guard_plan({"resource_changes": [{"type": kind, "address": kind + ".unexpected", "change": {"actions": ["create"]}}]}, "runtime")
+
+    def test_network_drift_blocks_start(self):
+        for key, value in [("assignPublicIp", "DISABLED"), ("subnets", ["private"]), ("securityGroups", ["wrong"])]:
+            with self.subTest(key=key):
+                aws = FakeAWS([]); aws.lb = True
+                aws.s["networkConfiguration"]["awsvpcConfiguration"][key] = value
+                c = Controller(aws, CONFIG, FakeTF(aws))
+                with self.assertRaisesRegex(RuntimeError, "ECS network differs"): c.runtime_ready()
 
 
 if __name__ == "__main__": unittest.main()

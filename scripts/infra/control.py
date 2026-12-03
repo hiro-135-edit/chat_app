@@ -17,7 +17,7 @@ ACCOUNT = "204681964164"
 REGION = "ap-northeast-1"
 CONFIG_PARAMETER = "/chatapp/infra/runtime-config"
 RELEASE_PARAMETER = "/chatapp/infra/release"
-RUNTIME_TYPES = {"aws_lb", "aws_lb_listener", "aws_route53_record", "aws_eip", "aws_nat_gateway", "aws_route"}
+RUNTIME_TYPES = {"aws_lb", "aws_lb_listener", "aws_route53_record"}
 # Storage optimization permits queries; ALB /health/ready still verifies a real DB connection.
 DB_SERVING_STATES = {"available", "storage-optimization"}
 
@@ -104,32 +104,19 @@ class Terraform:
         self.run("init", "-input=false", f"-backend-config=bucket={bucket}",
                  "-backend-config=key=runtime/terraform.tfstate", f"-backend-config=region={REGION}",
                  "-backend-config=encrypt=true", "-backend-config=use_lockfile=true", "-lockfile=readonly")
-        retain_steps = [False]
-        if not enabled:
-            state = json.loads(self.run("show", "-json", capture=True))
-            addresses = {r["address"] for r in state.get("values", {}).get("root_module", {}).get("resources", [])}
-            if {"aws_nat_gateway.app[0]", "aws_eip.nat[0]"} <= addresses:
-                # Provider 6.74.0 otherwise tries to detach the now-deleted NAT
-                # association from stale plan data. Refresh EIP after NAT deletion
-                # instead of granting account-wide DisassociateAddress permission.
-                retain_steps = [True, False]
-        for retain in retain_steps:
-            self.apply_plan(enabled, retain)
+        self.apply_plan(enabled)
 
-    def apply_plan(self, enabled, retain):
+    def apply_plan(self, enabled):
         # The plan contains only non-secret runtime metadata; do not upload it or commit it.
         with tempfile.TemporaryDirectory(prefix="chatapp-plan-") as folder:
             inputs = Path(folder) / "input.json"
-            inputs.write_text(json.dumps({"config": self.config, "enabled": enabled, "retain_nat_eip": retain}))
+            inputs.write_text(json.dumps({"config": self.config, "enabled": enabled}))
             inputs.chmod(0o600)
             plan = str(Path(folder) / "runtime.tfplan")
             self.run("plan", "-input=false", "-lock-timeout=120s", f"-var-file={inputs}", f"-out={plan}")
             planned = json.loads(self.run("show", "-json", plan, capture=True))
             guard_plan(planned, "runtime")
             if not enabled and any("create" in r["change"]["actions"] for r in planned.get("resource_changes", []) if r.get("mode") != "data"):
-                if retain:
-                    print("NAT/EIP already absent; skip the intermediate shutdown plan")
-                    return
                 raise RuntimeError("Shutdown must not create runtime resources")
             if enabled and phase() == "off":
                 raise OutsideWindow("Time window closed after plan")
@@ -188,17 +175,16 @@ class Controller:
         lbs = self.aws.call("elbv2", "describe-load-balancers", {"LoadBalancerArns": arns})["LoadBalancers"]
         if not lbs or any(lb["State"]["Code"] != "active" for lb in lbs):
             return False
-        gateways = self.aws.call("ec2", "describe-nat-gateways", {"Filter": [
-            {"Name": "vpc-id", "Values": [self.c["vpc_id"]]},
-            {"Name": "tag:Lifecycle", "Values": ["runtime"]},
-            {"Name": "tag:Project", "Values": ["chatapp"]}
-        ]})["NatGateways"]
-        available = [g for g in gateways if g["State"] == "available"]
-        if len(available) != 1:
-            return False
-        tables = self.aws.call("ec2", "describe-route-tables", {"RouteTableIds": [self.c["app_route_table_id"]]})["RouteTables"]
+        network = self.service().get("networkConfiguration", {}).get("awsvpcConfiguration", {})
+        if (network.get("assignPublicIp") != "ENABLED" or
+                set(network.get("subnets", [])) != set(self.c["ecs_subnet_ids"]) or
+                set(network.get("securityGroups", [])) != {self.c["ecs_sg_id"]}):
+            raise RuntimeError("ECS network differs from the persistent public-subnet configuration")
+        tables = self.aws.call("ec2", "describe-route-tables", {
+            "RouteTableIds": [self.c["public_route_table_id"]]
+        })["RouteTables"]
         return any(route.get("DestinationCidrBlock") == "0.0.0.0/0" and
-                   route.get("NatGatewayId") == available[0]["NatGatewayId"] and route.get("State") == "active"
+                   route.get("GatewayId") == self.c["internet_gateway_id"] and route.get("State") == "active"
                    for table in tables for route in table["Routes"])
 
     def healthy(self, release):
@@ -223,7 +209,7 @@ class Controller:
         elif state not in DB_SERVING_STATES | {"starting", "backing-up", "modifying"}:
             raise RuntimeError("RDS cannot start from state: " + state)
         self.tf.reconcile(True)
-        self.wait(self.runtime_ready, "ALB, NAT available and active egress route", opening=True)
+        self.wait(self.runtime_ready, "ALB active and public subnet Internet Gateway route", opening=True)
         self.wait(lambda: self.db_status() in DB_SERVING_STATES, "RDS ready for connections", opening=True)
         self.require_window()
         service = self.service()
@@ -276,21 +262,17 @@ class Controller:
         self.wait(lambda: self.db_status() == "stopped", "RDS stopped")
 
     def assert_runtime_removed(self):
-        filters = [{"Name": "tag:Lifecycle", "Values": ["runtime"]},
-                   {"Name": "tag:Project", "Values": ["chatapp"]}]
-        gateways = self.aws.call("ec2", "describe-nat-gateways", {"Filter": [
-            *filters, {"Name": "vpc-id", "Values": [self.c["vpc_id"]]}
-        ]})["NatGateways"]
-        addresses = self.aws.call("ec2", "describe-addresses", {"Filters": filters})["Addresses"]
         groups = self.aws.call("elbv2", "describe-target-groups", {"TargetGroupArns": [self.c["target_group_arn"]]})["TargetGroups"]
-        tables = self.aws.call("ec2", "describe-route-tables", {"RouteTableIds": [self.c["app_route_table_id"]]})["RouteTables"]
-        if (any(g["State"] != "deleted" for g in gateways) or addresses or
-                any(g.get("LoadBalancerArns") for g in groups) or
-                any(r.get("DestinationCidrBlock") == "0.0.0.0/0" for t in tables for r in t["Routes"])):
-            raise RuntimeError("Runtime NAT/EIP/ALB attachment or default route remains; inspect state before manual cleanup")
+        interfaces = self.aws.call("ec2", "describe-network-interfaces", {"Filters": [
+            {"Name": "vpc-id", "Values": [self.c["vpc_id"]]},
+            {"Name": "group-id", "Values": [self.c["ecs_sg_id"]]}
+        ]})["NetworkInterfaces"]
+        if (any(g.get("LoadBalancerArns") for g in groups) or
+                any(i.get("Association", {}).get("PublicIp") for i in interfaces)):
+            raise RuntimeError("Runtime ALB attachment or ECS public IPv4 remains; inspect before cleanup")
 
     def stop(self):
-        self.drain()  # Keep NAT until all tasks are stopped; Terraform deletes route -> NAT -> EIP.
+        self.drain()  # Wait for actual task shutdown and detach before removing the ALB.
         errors = []
         try:
             self.tf.reconcile(False)

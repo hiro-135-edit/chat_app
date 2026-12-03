@@ -37,8 +37,7 @@ resource "aws_route_table" "public" {
 resource "aws_route_table" "app" {
   vpc_id = aws_vpc.main.id
   tags   = { Name = "rtb-private-app-a" }
-  # NAT route belongs to runtime; S3 gateway route belongs to AWS. Never reconcile
-  # this inline route set from persistent state, even during a daytime apply.
+  # Retained private subnet: no default route. S3 gateway route belongs to AWS.
   lifecycle {
     prevent_destroy = true
     ignore_changes  = [route]
@@ -68,7 +67,7 @@ resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.ap-northeast-1.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.app.id]
+  route_table_ids   = [aws_route_table.app.id, aws_route_table.public.id]
   tags              = { Name = "chatapp-s3" }
   lifecycle { prevent_destroy = true }
 }

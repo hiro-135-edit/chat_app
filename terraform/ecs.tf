@@ -27,9 +27,9 @@ resource "aws_ecs_service" "main" {
     weight            = 1
   }
   network_configuration {
-    subnets          = [aws_subnet.main["app_a"].id]
+    subnets          = [aws_subnet.main["public_a"].id]
     security_groups  = [aws_security_group.main["ecs"].id]
-    assign_public_ip = false
+    assign_public_ip = true
   }
   deployment_circuit_breaker {
     enable   = true

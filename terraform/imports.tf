@@ -65,11 +65,6 @@ import {
   id       = each.value
 }
 import {
-  for_each = var.import_existing ? { main = "sgr-0d78e9acb0a3047b3" } : {}
-  to       = aws_vpc_security_group_ingress_rule.ecs_self_https
-  id       = each.value
-}
-import {
   for_each = var.import_existing ? { main = "sgr-069edc7d0cf5972fe" } : {}
   to       = aws_vpc_security_group_egress_rule.ecs
   id       = each.value

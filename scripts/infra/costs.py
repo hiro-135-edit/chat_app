@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""USD model using the official Tokyo list-price snapshot checked on 2026-12-01."""
+"""USD model using the official Tokyo list-price snapshot checked on 2026-12-01; public IPv4 rechecked on 2026-12-03."""
 import argparse
 import calendar
 import math
@@ -12,7 +12,7 @@ def estimate(year=2026, month=12, warmup_hours=1, stop_minutes=10,
     business_days = sum(date(year, month, d).weekday() != 6 for d in range(1, days + 1))
     always = days * 24
     timed = business_days * (12 + warmup_hours + stop_minutes / 60)
-    # ALB/NAT partial hours are rounded up; conservative IPv4 allowance too.
+    # ALB partial hours are rounded up; conservative IPv4 allowance too.
     rounded = business_days * math.ceil(12 + warmup_hours + stop_minutes / 60)
     costs = {
         "ECS Fargate (0.5 vCPU / 1 GB)": ((0.5 * .05056 + .00553) * always, (0.5 * .05056 + .00553) * timed),
@@ -22,9 +22,8 @@ def estimate(year=2026, month=12, warmup_hours=1, stop_minutes=10,
         "ALB hours": (.0243 * always, .0243 * rounded),
         "ALB LCU (0.1 average assumption)": (.008 * lcu * always, .008 * lcu * rounded),
         "ALB public IPv4 x 2": (.005 * 2 * always, .005 * 2 * rounded),
-        "Public NAT Gateway x 1": (.062 * always, .062 * rounded),
-        "NAT Elastic IP x 1": (.005 * always, .005 * rounded),
-        "NAT processed data 10 GB assumption": (.062 * 10, .062 * 10),
+        "ECS public IPv4 x 1": (.005 * always, .005 * rounded),
+        "NAT Gateway / EIP / NAT data": (0, 0),
         "ECR stored 5.68 GB conservative allowance": (.10 * ecr_gb, .10 * ecr_gb),
         "CloudWatch ingest 1 GB + 7-day storage": (.76 + .033 * 7 / days, .76 + .033 * 7 / days),
         "Route53 zone + 25k ordinary queries": (.50 + .40 * .025, .50 + .40 * .025),

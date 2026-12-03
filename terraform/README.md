@@ -2,7 +2,7 @@
 
 東京リージョンの個人開発環境です。**月〜土 07:00〜19:00 JSTにAPIを公開し、06:00から準備します。日曜は準備も行いません。** RDS・ECSの起動には時間がかかるため、06:00開始でも07:00の正常稼働を保証するものではありません。
 
-2026-12-01、第1段階の承認を受けてS3・CI用IAMを作成し、既存OIDCをimportしました。bootstrap／既存VPC StateはS3移行済み、runtime backendも初期化済みです。RDS復元・CloudFormation移管・秘密値交換・Push・定期実行は未実施です。最新状況は[INFRA_STATUS.md](../INFRA_STATUS.md)を参照してください。
+S3 State移行・CloudFormation管理移管・RDS復元は完了しています。現在はNAT廃止・ECS Public Subnet構成です。最新状況は[INFRA_STATUS.md](../INFRA_STATUS.md)を参照してください。
 
 - [変更予定・承認単位](ROLLOUT.md)
 - [読み取りで取得したplan結果](PLAN.md)
@@ -16,17 +16,17 @@
 
 ## 1. 構成とコストの考え方
 
-Fargateは既存と同じ0.5 vCPU・1 GB、タスク1個です。RDSはPostgreSQL 17系、`db.t4g.micro`、Single-AZ、gp3 20 GBを復元先にします。Public NAT Gatewayを1台だけ日次作成し、Elastic IPも日次解放します。Interface Endpointは作成しません。SSM Standard SecureStringを使い、Secrets Managerの保管料を避けます。Container Insightsは無効、アプリログ保持は7日です。
+Fargateは既存と同じ0.5 vCPU・1 GB、タスク1個です。RDSはPostgreSQL 17系、`db.t4g.micro`、Single-AZ、gp3 20 GBを復元先にします。NAT GatewayとEIPは使わず、ECSタスクにPublic IPを自動割り当てします。Interface Endpointは作成しません。SSM Standard SecureStringを使い、Secrets Managerの保管料を避けます。Container Insightsは無効、アプリログ保持は7日です。
 
-ECS・RDS本体・NAT Gatewayは同じAZ 1aに配置し、通常のDB通信・NAT通信でAZをまたぐ転送料を避けます。ECSとRDSにはPublic IPを付けず、NATはPublic Subnetに置きます。RDSのサブネットにはNATルートを追加しません。可用性より費用を優先するため、このAZの障害時にはアプリが停止します。RDSサブネットグループはAWS要件に従って2 AZを用意しますが、DB本体はSingle-AZです。ALBは2つのPublic Subnetに配置します。[Public NATの配置要件](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)
+ECSはAZ 1aのPublic Subnet、RDSは同AZのPrivate Subnetです。ECS受信はALB SGからの80番のみ許可します。ALBは2つのPublic Subnet、RDS Subnet Groupは2 AZを保持します。
 
 | State | ディレクトリ | 管理対象 | 日次削除 |
 |---|---|---|---|
 | `bootstrap/terraform.tfstate` | `bootstrap/` | State用S3、GitHub OIDC、CI用IAM | しない |
 | `persistent/terraform.tfstate` | このディレクトリ | VPC、Subnet、SG、RDS、ECR、ECSサービス、Target Group、ACM、永続DNS、S3 Gateway Endpoint、タスク用IAM | しない |
-| `runtime/terraform.tfstate` | `runtime/` | ALB、Listener、API Alias、NAT Gateway、Elastic IP、NAT向けルート | する |
+| `runtime/terraform.tfstate` | `runtime/` | ALB、Listener、API Alias | する |
 
-当初の4 State案から3 Stateへ簡素化しました。**ECSサービスをALB未接続・タスク0で作成できる形にしたため、ECS専用Stateは不要です。** 日次処理はECSのALB接続を着脱します。Target Group自体は永続化します。アプリ用Route Table本体は永続側ですが、`0.0.0.0/0`ルートはruntimeが所有します。永続側は`ignore_changes = [route]`として日次ルートを消さないようにします。
+当初の4 State案から3 Stateへ簡素化しました。**ECSサービスをALB未接続・タスク0で作成できる形にしたため、ECS専用Stateは不要です。** 日次処理はECSのALB接続を着脱します。Target Group自体は永続化します。Public SubnetのInternet Gateway経路は永続側が管理し、日次削除しません。旧PrivateアプリSubnetのデフォルトルートは撤去済みです。
 
 runtimeは永続Stateを丸ごと読まず、SSMの `/chatapp/infra/runtime-config` に出力した非機密のIDだけを読みます。永続側からruntimeへの参照がなく、循環依存を作りません。
 
@@ -34,7 +34,7 @@ runtimeは永続Stateを丸ごと読まず、SSMの `/chatapp/infra/runtime-conf
 flowchart TD
   S3[bootstrap: State S3 / OIDC] --> P[persistent: Network / DB / ECS service / Target Group]
   P --> M[SSM: non-secret resource IDs]
-  M --> R[runtime: ALB / NAT / EIP / route / API Alias]
+  M --> R[runtime: ALB / Listener / API Alias]
   R --> C[Controller: attach Target Group, scale ECS]
   P --> C
   D[App CI: immutable images / task revision] --> V[SSM: pending release ARN]
@@ -55,9 +55,9 @@ flowchart TD
 | `dns.tf` | ACM・検証CNAME・Vercel向け既存DNS。API Aliasはruntime側 |
 | `iam.tf` | コンテナ起動用execution roleとアプリ用task roleの分離 |
 | `outputs.tf` | runtime向けの非機密情報をSSMへ出力 |
-| `imports.tf` | 調査済みIDとresourceアドレスの対応。VPC以外はまだimportを確定していない |
+| `imports.tf` | 調査済みIDとresourceアドレスの対応。既存リソースのimport完了済み |
 | `bootstrap/main.tf`, `state.tf`, `iam.tf`, `outputs.tf` | 初期S3・OIDC・CI認証の設定を役割別に管理 |
-| `runtime/main.tf`, `alb.tf`, `nat.tf`, `dns.tf` | 日次の作成・削除対象のみ |
+| `runtime/main.tf`, `alb.tf`, `dns.tf` | 日次の作成・削除対象のみ |
 | `backend.tf` / `backend.hcl.example` | 現用のS3 backend宣言と初期化設定。`backend.tf.example`は移行時の雛形 |
 | `.terraform.lock.hcl` | Providerとチェックサムを固定。これはGitへ登録する |
 | `../scripts/infra/control.py` | 時刻判定、依存関係の待機、起動停止、日次plan検査、リリース登録 |
@@ -80,7 +80,7 @@ flowchart TD
 | `count = var.enabled ? 1 : 0` | runtimeを存在させるかを切り替える。falseではruntime内だけが削除計画になる |
 | `条件 ? 真の値 : 偽の値` | 条件式。日次作成の有無や、初回だけのimport対象を選択する |
 | `toset(...)` / `[for ... : ...]` | 重複のない集合への変換と、配列の変換。import対象やIAMで許可するARN一覧を組み立てる |
-| `concat(...)` / `try(...)` | 配列の連結と、評価できない場合の代替値。IAMの共通権限を結合し、停止中に存在しないNATのoutputはnullにする |
+| `concat(...)` / `try(...)` | 配列の連結と、評価できない場合の代替値。IAMの共通権限を結合し、条件に応じた値の組み立てに使う |
 | `"${...}"` | 文字列への値の埋め込み。アカウントIDなどをIAM ARNへ安全に組み立てる。秘密値を埋め込む用途には使わない |
 | `import` | AWSの既存IDとTerraformアドレスを関連付ける。planで確認し、applyでStateへの取り込みを確定 |
 | `output` | 他の処理へ必要な値を渡す。パスワードや秘密値は出力しない |
@@ -115,8 +115,8 @@ Terraformは後者の属性を `ignore_changes` に指定します。サービ�
 1. 現在の日本時間・アカウント・リリースARNを確認。イベントに書かれた古い時刻では判断しない。
 2. 停止中RDSを起動要求。
 3. runtimeの `enabled=true` をplan。許可したresource種別以外やGateway Endpointを含む場合は拒否。
-4. 同じ保存済みplanをapplyし、ALB・Listener・Alias、Elastic IP、Public NAT、アプリSubnetのデフォルトルートを作成。S3宛ては永続Gateway Endpointを通る。
-5. ALB active・NAT available・新NAT向けルートactive・RDS availableを確認。
+4. 同じ保存済みplanをapplyし、ALB・Listener・Aliasを作成。S3宛ては永続Gateway Endpointを通る。
+5. ALB active・Public SubnetのIGW経路active・ECSのPublic IP設定・RDS availableを確認。
 6. ECSへTarget Groupと最新リリースを接続し、desired_countを1に変更。
 7. ECS rollout完了、Target Group healthy、RailsのDB接続チェックを確認。
 
@@ -127,10 +127,10 @@ Terraformは後者の属性を `ignore_changes` に指定します。サービ�
 1. RailsのmiddlewareがAPIへの新規アクセスに503を返す。
 2. ECS desired_countを0にし、running/pendingが0、追跡中タスクがSTOPPEDになるまで待つ。
 3. `loadBalancers=[]`・desired_count=0でALBとの接続を外す。
-4. runtimeの `enabled=false` をplan・検査・apply。Alias・Listener・ALBを削除。NAT向けルート → NAT Gateway → Elastic IPの順に削除・解放する。
+4. runtimeの `enabled=false` をplan・検査・applyし、Alias・Listener・ALBを削除。ECS Public IPの解放を確認する。
 5. RDSを停止し、stoppedを確認。RDS・元スナップショット・VPC・Gateway Endpointは削除しない。
 
-ALB削除に失敗してもRDS停止を試みます。タスク停止が確認できない場合はNAT削除に進みません。NATが削除中の間はEIPを保持し、Terraformの依存関係で最後に解放します。起動途中の失敗は停止処理で片付けます。RDSがstarting等の過渡状態なら適切な状態まで待機します。時間切れ・強制キャンセル後は再実行で回復します。
+ALB削除に失敗してもRDS停止を試みます。実タスク停止が確認できない場合はALB削除に進みません。起動途中の失敗は停止処理で片付け、状態待機後も時間切れなら再実行します。
 
 ECSのrolling controllerは空のloadBalancersで接続解除でき、接続変更自体はdeploymentを起こします。タスク0を先に確認することで夜間の実タスク起動を避けます。[AWS UpdateService仕様](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_UpdateService.html#ECS-UpdateService-request-loadBalancers)
 

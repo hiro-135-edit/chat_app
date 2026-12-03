@@ -18,7 +18,7 @@
 | `outputs.tf` | 日次処理が必要なIDを、秘密値を含まないSSM設定へ出力 |
 | `imports.tf` | 既存AWS IDとTerraformの管理アドレスの対応 |
 | `bootstrap/main.tf`・`state.tf`・`iam.tf`・`outputs.tf` | State用S3、OIDC認証、CI用IAM、保存先等の出力 |
-| `runtime/main.tf`・`alb.tf`・`nat.tf`・`dns.tf` | 日次で作成・削除するALB、Listener、NAT、EIP、ルート、Alias |
+| `runtime/main.tf`・`alb.tf`・`dns.tf` | 日次で作成・削除するALB、Listener、Alias |
 | `backend.tf` / `backend.hcl.example` | S3保存先とLockの指定。初回移行済み。`.example`のbackend宣言は移行用の雛形 |
 | `.terraform.lock.hcl` | Providerのバージョンとチェックサム。Gitへ登録するファイル |
 | `../scripts/infra/control.py` | 時刻・起動準備・停止待ち・デプロイ順序の制御。Terraform単独では表しにくい稼働状態を確認する |
@@ -48,7 +48,7 @@ Stateの`lineage`は系統の識別番号、`serial`は更新番号です。今�
 | `for_each` / `each.key` / `each.value` | Subnetのような名前付きの複数設定を展開。並び順の変更でアドレスがずれにくい |
 | `count = var.enabled ? 1 : 0` | 条件式で日次リソースを1個または0個にする。0にすると削除planになる |
 | `[for key in ... : ...]` | 一覧から別の一覧を作る。Stateごとの許可ARN等に使用 |
-| `toset` / `concat` / `try` | 重複のない集合、配列の連結、値がない場合の代替。停止中のNAT outputにはnullを返す |
+| `toset` / `concat` / `try` | 重複のない集合、配列の連結、値がない場合の代替。`concat`はIAM共通権限の連結に使う |
 | `"${...}"` | 文字列内へ値を埋め込む。アカウントIDやS3キーをARNに組み立てる |
 | `jsonencode` | HCLの設定をJSONへ変換。IAM・S3 policyやSSMの非機密設定を生成 |
 | `import` | 既存AWS IDをresourceアドレスへ対応付ける。planで確認し、applyで取り込みを確定 |
@@ -56,13 +56,13 @@ Stateの`lineage`は系統の識別番号、`serial`は更新番号です。今�
 | `lifecycle { prevent_destroy = true }` | 削除・置換を拒否する。resourceブロック自体を消すと保護もなくなるため、IAMやplan検査を併用 |
 | `ignore_changes` | 他の処理が管理する属性を、通常のTerraform更新から除外する |
 
-例えばNATの`allocation_id = aws_eip.nat[0].id`は「EIPができてからNATを作る」という依存関係になります。ルートもNATのIDを参照します。削除は逆順の「ルート → NAT → EIP」になります。別StateにあるECSの実タスク停止は、このグラフとは別にPython側で待機します。
+例えばListenerの`load_balancer_arn = aws_lb.app[0].arn`はALB作成後にListenerを作成する依存関係です。削除は逆順です。別StateにあるECSの実タスク停止はPythonで待機します。
 
 ## TerraformとアプリCIの担当
 
 Terraformはネットワーク・サービス本体・DB等の構成を管理します。希望タスク数とALB接続は起動停止処理が、タスク定義の新revisionはアプリCIが管理します。Terraformがこれらを元に戻さないよう`ignore_changes`を指定しています。
 
-永続側のアプリRoute Tableも、NATルートを二重管理しないよう`route`を無視します。ルート本体はruntimeが所有します。初回のblackholeルートだけ`adopt_legacy_nat_route=true`で取り込み、その後はfalseに戻します。
+Public Route TableのInternet Gateway経路は永続管理します。旧PrivateアプリSubnetとRoute Tableは保持し、デフォルトルートはありません。S3 Gatewayが追加するルートと競合しないよう、旧Route Tableでは`ignore_changes = [route]`を維持します。
 
 ## 秘密値と削除保護
 
@@ -116,16 +116,14 @@ RDSの`storage-optimization`はstorage変更後の最適化中です。[AWSの�
 
 ECSサービスを再構築する際の初期task definitionも、実機で検証したSSM参照版`chatapp:2`へ更新しました。旧`nginx-task:16`は平文環境変数と旧DB接続情報を持つため、再構築時の初期値として使いません。既存serviceは`ignore_changes`により変更されず、起動時には運用処理がSSMにある最新releaseへ揃えます。変更後planも差分なしです。
 
-実際のruntime roleではEIP作成後の`ec2:DescribeAddressesAttribute`が不足していました。[AWS Provider 6.74.0のEIP実装](https://github.com/hashicorp/terraform-provider-aws/blob/v6.74.0/internal/service/ec2/ec2_eip.go)が逆引きDNS属性を読むためです。CloudTrailの拒否とIAM simulationで確認し、runtime roleの参照policyだけを更新しました。plan／apply roleの権限と同様に、ローカルの管理者権限で成功することと、CI用の最小権限で成功することは別の検証です。
+## NATを廃止してECSだけにPublic IPを付ける設計
 
-## NAT削除後にEIPを解放する理由
+`network_configuration.subnets`を既存`public_a`に、`assign_public_ip = true`を設定します。Subnetの`map_public_ip_on_launch`を全体で有効にする必要はありません。ネットワークはTerraform、希望数とALB接続は運用スクリプト、タスク定義はアプリCIの担当です。
 
-実AWSの停止で、NATの削除は成功しても、同じplanに残る古いEIPの`association_id`を使ってProviderが`DisassociateAddress`を呼び、権限エラーになりました。実際にはNAT削除により接続は解除済みでした。AWSで状態を再取得したplanを作り直すと、追加権限なしでEIPを解放できました。
+Public IPは外向きのECR・SSM・CloudWatch・外部API通信に使用します。受信はECS SGの80番をALB SGからだけ許可し、全世界からの受信・自己SGの443番・Railsの8000番を許可しません。ALBはTarget Groupのprivate IPへ転送します。RDSはPrivate Subnetかつ非公開のまま、5432番をECS SGからだけ許可します。
 
-日次停止では`retain_nat_eip=true`を一時的に使い、ALB・NAT・route・Alias等を削除してEIPを残します。次に`retain_nat_eip=false`の新しいplanを作り、最新状態でEIPだけを解放します。この変数は夜間にEIPを維持する設定ではなく、1回の停止処理の途中だけの設定です。
+S3 Gatewayの`route_table_ids`にpublicを追加してS3通信を維持します。NAT/EIP資源、初回NAT import、2段階EIP停止、NAT操作IAM権限は不要になりました。runtimeはALB・Listener2個・API Aliasの4資源だけです。タスク停止で自動Public IPが解放されることをENI（ネットワーク接続口）の参照で確認します。
 
-StateにNATとEIPの両方がある場合だけ2段階にし、すでに停止済みの場合は通常の差分なしplanを1回実行します。外部削除でStateが古い場合も、停止planに作成が含まれたら中間段階を飛ばし、最終停止planの作成は拒否します。これにより、20分間隔の停止確認でEIPを作り直すことを防ぎます。途中失敗時は通常の`reconcile`または`stop`で再開でき、`destroy`やState削除は不要です。
+NAT廃止で月24.06 USD削減する試算ですが、ECSのPublic IPv4は無料ではなく0.005 USD/時です。AZは従来どおり1a、CPUはx86_64を維持します。
 
-この順序は[ProviderのEIP削除実装](https://github.com/hashicorp/terraform-provider-aws/blob/v6.74.0/internal/service/ec2/ec2_eip.go)と実AWSのエラーに基づきます。広範囲のIP接続解除権限はCI roleに追加していません。
-
-EIPの`count = var.enabled || var.retain_nat_eip ? 1 : 0`では、`||`は論理OR（どちらかがtrue）、`? 1 : 0`は条件によって個数を選ぶ式です。通常稼働か停止の中間段階だけEIPを1個管理し、最終停止では0個にします。
+参考：[AWSのFargateネットワーク](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html)、[外向き通信](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/networking-outbound.html)。

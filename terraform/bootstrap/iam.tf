@@ -19,7 +19,7 @@ locals {
   read_actions = [
     "ec2:DescribeVpcs", "ec2:DescribeVpcAttribute", "ec2:DescribeSubnets", "ec2:DescribeInternetGateways",
     "ec2:DescribeRouteTables", "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules", "ec2:DescribeVpcEndpoints",
-    "ec2:DescribeNatGateways", "ec2:DescribeAddresses", "ec2:DescribeTags", "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeTags", "ec2:DescribeNetworkInterfaces",
     "elasticloadbalancing:DescribeLoadBalancers", "elasticloadbalancing:DescribeLoadBalancerAttributes",
     "elasticloadbalancing:DescribeListeners", "elasticloadbalancing:DescribeListenerAttributes",
     "elasticloadbalancing:DescribeTargetGroups", "elasticloadbalancing:DescribeTargetGroupAttributes",
@@ -39,14 +39,6 @@ locals {
     { Effect = "Allow", Action = ["ecs:UpdateService"], Resource = local.service_arn },
     { Effect = "Allow", Action = ["rds:StartDBInstance", "rds:StopDBInstance"], Resource = "arn:aws:rds:ap-northeast-1:${var.aws_account_id}:db:chat-app-db" },
     { Effect = "Allow", Action = ["elasticloadbalancing:CreateLoadBalancer", "elasticloadbalancing:CreateListener", "elasticloadbalancing:AddTags", "elasticloadbalancing:RemoveTags", "elasticloadbalancing:ModifyLoadBalancerAttributes", "elasticloadbalancing:SetSecurityGroups", "elasticloadbalancing:SetSubnets", "elasticloadbalancing:SetIpAddressType", "elasticloadbalancing:ModifyListener", "elasticloadbalancing:DeleteListener", "elasticloadbalancing:DeleteLoadBalancer"], Resource = ["arn:aws:elasticloadbalancing:ap-northeast-1:${var.aws_account_id}:loadbalancer/app/ecs-alb/*", "arn:aws:elasticloadbalancing:ap-northeast-1:${var.aws_account_id}:listener/app/ecs-alb/*/*"] },
-    { Effect = "Allow", Action = ["ec2:AllocateAddress"], Resource = "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:elastic-ip/*", Condition = { StringEquals = { "aws:RequestTag/Lifecycle" = "runtime", "aws:RequestTag/Project" = "chatapp" } } },
-    { Effect = "Allow", Action = ["ec2:CreateNatGateway"], Resource = "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:natgateway/*", Condition = { StringEquals = { "aws:RequestTag/Lifecycle" = "runtime", "aws:RequestTag/Project" = "chatapp" } } },
-    { Effect = "Allow", Action = ["ec2:CreateNatGateway"], Resource = "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:elastic-ip/*", Condition = { StringEquals = { "aws:ResourceTag/Lifecycle" = "runtime", "aws:ResourceTag/Project" = "chatapp" } } },
-    { Effect = "Allow", Action = ["ec2:CreateNatGateway"], Resource = ["arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:subnet/subnet-00d9fd2a1efb02674", "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:vpc/vpc-0f6301c1d3dfefc55"] },
-    { Effect = "Allow", Action = ["ec2:DeleteNatGateway", "ec2:ReleaseAddress"], Resource = ["arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:natgateway/*", "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:elastic-ip/*"], Condition = { StringEquals = { "aws:ResourceTag/Lifecycle" = "runtime", "aws:ResourceTag/Project" = "chatapp" } } },
-    { Effect = "Allow", Action = ["ec2:CreateTags"], Resource = ["arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:natgateway/*", "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:elastic-ip/*"], Condition = { StringEquals = { "ec2:CreateAction" = ["AllocateAddress", "CreateNatGateway"] } } },
-    { Effect = "Allow", Action = ["ec2:CreateTags", "ec2:DeleteTags"], Resource = ["arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:natgateway/*", "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:elastic-ip/*"], Condition = { StringEquals = { "aws:ResourceTag/Lifecycle" = "runtime", "aws:ResourceTag/Project" = "chatapp" } } },
-    { Effect = "Allow", Action = ["ec2:CreateRoute", "ec2:ReplaceRoute", "ec2:DeleteRoute"], Resource = "arn:aws:ec2:ap-northeast-1:${var.aws_account_id}:route-table/rtb-01354b14debc79eeb" },
     { Effect = "Allow", Action = ["route53:ChangeResourceRecordSets"], Resource = "arn:aws:route53:::hostedzone/Z059166927ZV2X5ZX6GYQ", Condition = { "ForAllValues:StringEquals" = { "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["api.chatroomblog.com"], "route53:ChangeResourceRecordSetsRecordTypes" = ["A"] } } }
   ]
 }
@@ -71,7 +63,7 @@ resource "aws_iam_role_policy" "read" {
   role     = aws_iam_role.github[each.key].id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     # Persistent の refresh にだけ必要な、秘密値を含まないメタデータ参照。
-    { Effect = "Allow", Action = concat(local.read_actions, contains(["plan", "apply"], each.key) ? ["ec2:DescribePrefixLists", "ssm:DescribeParameters"] : [], each.key == "runtime" ? ["ec2:DescribeAddressesAttribute"] : []), Resource = "*" },
+    { Effect = "Allow", Action = concat(local.read_actions, contains(["plan", "apply"], each.key) ? ["ec2:DescribePrefixLists", "ssm:DescribeParameters"] : []), Resource = "*" },
     { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:ListTagsForResource"], Resource = "arn:aws:ssm:ap-northeast-1:${var.aws_account_id}:parameter/chatapp/infra/*" }
   ] })
 }

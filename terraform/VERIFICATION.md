@@ -1,5 +1,7 @@
 # 検証記録と実AWSの受入手順
 
+**2026-12-03のPublic Subnet移行結果は[INFRA_STATUS.md](../INFRA_STATUS.md)を優先してください。以下のNAT/EIPの実績は旧構成の履歴です。**
+
 2026-12-02更新。最新の稼働状態は[INFRA_STATUS.md](../INFRA_STATUS.md)を参照してください。包括承認と管理解除の明示承認を受け、AWSへの反映と実機検証を進めています。
 
 ## 実環境の結果（12月2日）
@@ -68,10 +70,10 @@ actionlint -ignore '^unexpected key "queue" for "concurrency" section\.'
 
 ## 依存関係・異常系の確認ポイント
 
-- 起動はRDS起動要求 → runtime作成 → ALB active・NAT available・正しいNATルートactive・RDS available → ALB接続 → ECS 1 → rolloutとDB readiness。
-- 既存のblackholeルート、別NATへのルート、NAT未準備は「起動完了」と判定しない。
-- 停止はECS 0 → 実タスクSTOPPED → loadBalancers空 → runtime削除 → NAT/EIP/デフォルトルートの残存検査 → RDS stopped。`ListTasks`の希望状態がSTOPPEDでも実状態は停止途中の場合があるため、RUNNING/STOPPED両方の一覧から`DescribeTasks.lastStatus`を確認する。[AWS ListTasks仕様](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ListTasks.html)
-- タスクが止まらない場合はNATを削除しない。runtime削除が失敗しても、タスク停止後であればRDSの停止を試みる。
+- 起動はRDS起動要求 → runtime作成 → ALB active・Public IGW経路active・ECS Public IP設定・RDS available → ALB接続 → ECS 1 → rolloutとDB readiness。
+- Public側のblackholeルート、IGW誤指定、Public IP無効は「起動完了」と判定しない。
+- 停止はECS 0 → 実タスクSTOPPED → loadBalancers空 → runtime削除 → ECS Public IPとALBの残存検査 → RDS stopped。`ListTasks`の希望状態がSTOPPEDでも実状態は停止途中の場合があるため、RUNNING/STOPPED両方の一覧から`DescribeTasks.lastStatus`を確認する。[AWS ListTasks仕様](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ListTasks.html)
+- タスクが止まらない場合はALBを削除しない。runtime削除が失敗しても、タスク停止後であればRDSの停止を試みる。
 - 起動中に19:00を過ぎたら中断・片付けを行う。次回の再確認でも現在時刻に従う。
 - デプロイは新revisionと次回起動用ARNを登録。夜間・日曜・停止中・ALB未接続ではサービスを更新しない。昼もdesired_countを変更しない。
 - ECSのcircuit breakerが旧revisionへ戻した場合は、タスクがhealthyでも新リリース成功とみなさない。
@@ -89,15 +91,15 @@ actionlint -ignore '^unexpected key "queue" for "concurrency" section\.'
 日次workflowは無効にしたまま、[ROLLOUT.md](ROLLOUT.md)の前提を満たして月〜土の許可時間内に実施します。**下記の書き込み操作は一連の対象・planを提示して承認を得てから実行します。** State移行・初回復元・GitHub Push・継続運転の承認はそれぞれ区別します。
 
 1. 初期確認：VPC/Subnet/SG/ECR/ACM/元snapshotのID、ECS desired=0、S3 Gateway EndpointのID、RDS private設定、Stateの管理先を記録。秘密値は記録しない。
-2. 初回runtime：blackholeルートが残っていることを読み取り、新しいALB・NAT・EIP・Aliasとルートimport/更新のplanを提示。承認後だけ適用。
-3. 起動：`python3 scripts/infra/control.py reconcile --execute`。RDS available、NAT available、アプリの0/0ルートactive、ECSにPublic IPなし、実行revision、TG healthy、`https://api.chatroomblog.com/health/ready`=200を確認。
+2. runtime：ALB・Listener2個・Aliasだけの作成planを確認。NAT/EIPは0件。
+3. 起動：`python3 scripts/infra/control.py reconcile --execute`。RDS available、Public SubnetのIGWルートactive、ECSに自動Public IPあり、実行revision、TG healthy、`https://api.chatroomblog.com/health/ready`=200を確認。
 4. Vercel：productionの`BACKEND_API_URL`と共有トークン参照を確認し、Web画面からログイン・一覧・読み取りを確認。DBへのテスト投稿などのデータ変更は合意した内容で行う。DNS apex/wwwの値が維持されていることも確認。
 5. 昼デプロイ：新しいdigestのreleaseを配信し、desired=1のままrevisionだけ更新され、rollbackなくhealthyになることを確認。
 6. 停止：`python3 scripts/infra/control.py stop --execute`。事前にruntime削除planを確認。ECS `ACTIVE`・desired/running/pending=0・loadBalancers空、RDS stopped、ALB/Alias/NAT/デフォルトルートなし、EIP解放済みを確認。削除済みNATの履歴が`deleted`で残るのは正常。
 7. 永続保護：VPC/Subnet/SG/ECR/ACM/元snapshot/S3 Gateway Endpointが同じIDで残り、S3 Gatewayのルートだけが維持されていることを確認。
 8. 停止中デプロイ：ALBなし・desired=0のままreleaseを登録。ECSタスクが増えず、新ARNがSSMに保存されることを確認。夜間・日曜は別途その実時刻で確認する。時刻を偽る本番overrideは作らない。
-9. 再起動：許可時間内に再度reconcileし、新ALBのDNSへAliasが更新され、新しいNAT/EIPとルートができ、停止中に配信したrevisionが起動することを確認。
-10. 再停止：2回stopしても安全に収束し、EIPを含む課金対象が残らないことを確認。実測した起動・停止時間をCOSTS.mdへ反映し、06:00の準備開始で足りるかを判断。
+9. 再起動：許可時間内に再度reconcileし、新ALBのDNSへAliasが更新され、NAT/EIPは作成されず、停止中に配信したrevisionが起動することを確認。
+10. 再停止：2回stopしても安全に収束し、ALB・ECS Public IP等の停止対象が残らないことを確認。実測した起動・停止時間をCOSTS.mdへ反映し、06:00の準備開始で足りるかを判断。
 
 失敗時はAWSの実状態とStateを読み直します。タグ付きだがStateにないNAT/EIPが見つかった場合は、自動で一括削除せず、個別IDの取り込み／削除計画を提示します。`terraform destroy`、既存Stateの削除、無承認のDB再作成で回避しません。
 

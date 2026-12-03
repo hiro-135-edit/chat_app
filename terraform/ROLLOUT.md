@@ -114,29 +114,12 @@ GitHubへPushするファイル一覧・差分を確認し、Pushの承認を得
 
 **有効化順序**：定期workflowをGitHub側で一時的に無効 → `INFRA_AUTOMATION_ENABLED=true` → アプリworkflowの手動build/publish → release ARN確認 → Gの初回runtime取り込み → 手動で起動停止受入テスト → 日次変更への包括承認 → 定期workflowを有効。変数だけ先にtrueにして未準備のschedulerを走らせません。
 
-## G. runtime初回取り込みとblackholeルートの整理
+## G. 現行runtimeと旧NATルート
 
-永続側のRoute Tableは`route`を管理対象から外します。既存の`rtb-01354b14debc79eeb`に残る`0.0.0.0/0 → nat-055cf49e1456f655c`はblackholeです。このルートをruntimeの`aws_route.nat[0]`として**一度だけimportし、新しいNATに更新**します。重複ルートをCreateRouteで作ろうとしません。
-
-永続基盤・State移行・秘密値と初回リリースの登録が完了し、許可時間内に初回構築するための承認を得た後に実施します。アプリを起動できる準備が整ってから有料のNAT・ALBを作ります。SSM設定は非機密です。
-
-```bash
-mkdir -p .infra-local
-aws ssm get-parameter --name /chatapp/infra/runtime-config --region ap-northeast-1 \
-  --query Parameter.Value --output text | python3 -c 'import json,sys; json.dump({"config": json.load(sys.stdin)},sys.stdout)' > .infra-local/runtime-input.json
-terraform -chdir=terraform/runtime init -backend-config=backend.hcl.example
-terraform -chdir=terraform/runtime plan \
-  -var-file=../../.infra-local/runtime-input.json -var=enabled=true \
-  -var=adopt_legacy_nat_route=true -out=initial-runtime.tfplan
-terraform -chdir=terraform/runtime show -json initial-runtime.tfplan | python3 scripts/infra/check_plan.py runtime
-# 上記planを承認した後だけ実行
-terraform -chdir=terraform/runtime apply initial-runtime.tfplan
-```
-
-初回以降、`adopt_legacy_nat_route`は必ず既定値falseのままにします。毎朝importし直すと、前夜に削除したルートが見つからず失敗します。既にblackholeルートが別途消されていれば初回もfalseとして新規作成を計画します。日次停止でroute・NATを削除してからEIPを解放します。S3 Gateway Endpointのルートは削除しません。
+2026-12-03からNAT/EIP/ルートは作成しません。旧blackholeルートは過去の移行で修復後、停止で撤去済みです。`adopt_legacy_nat_route`変数と`nat.tf`は削除しました。起動は営業時間内に `python3 scripts/infra/control.py reconcile --execute` を使用し、ALB・Listener2個・Aliasの4作成だけを許可します。Public SubnetのIGW経路・S3 Gatewayは永続基盤です。
 
 ## H. 定期実行の承認
 
-定期的に行うAWS変更は、対象を限定したALB・NAT Gateway・Elastic IP・NATルート・API Aliasの作成削除、ECSの接続と数の変更、RDSの起動停止です。毎回planをログ表示して許可対象を検査します。これらの継続実行について承認を受けてから有効化します。恒久基盤の変更はその都度、別planとEnvironment承認が必要です。
+定期的に行うAWS変更は、対象を限定したALB・Listener・API Aliasの作成削除、ECSの接続と数の変更、RDSの起動停止です。毎回planをログ表示して許可対象を検査します。これらの継続実行について承認を受けてから有効化します。恒久基盤の変更はその都度、別planとEnvironment承認が必要です。
 
 受入手順は [VERIFICATION.md](VERIFICATION.md) を参照してください。稼働時間外に手動起動するoverrideはありません。承認済みテストも月〜土の許可時間内に行います。
