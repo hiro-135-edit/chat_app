@@ -111,11 +111,46 @@ describe("RoomChat", () => {
     });
   });
 
-  it("does not load messages before authentication", () => {
+  it("lets guests read messages without posting, editing, or deleting", async () => {
+    const user = userEvent.setup();
     useSessionMock.mockReturnValue({ data: null, status: "unauthenticated" });
     renderChat();
 
+    await user.click(await screen.findByText("hello"));
+
+    expect(screen.getByText("発言するには、上部メニューからログインしてください。")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /送信|保存|編集|削除/ })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("/api/bff/messages?roomId=1", { cache: "no-store" });
+  });
+
+  it("waits for the session check without offering write controls", () => {
+    useSessionMock.mockReturnValue({ data: null, status: "loading" });
+    renderChat();
+
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
+  });
+
+  it("removes editing controls when the session expires while editing", async () => {
+    const user = userEvent.setup();
+    const view = renderChat();
+    await user.click(await screen.findByText("hello"));
+    await user.click(screen.getByRole("button", { name: "編集" }));
+    expect(screen.getByRole("button", { name: "保存" })).toBeInTheDocument();
+
+    useSessionMock.mockReturnValue({ data: null, status: "unauthenticated" });
+    view.rerender(<RoomChat roomId={1} roomTitle="Test room" roomTime="2026-01-18T00:00:00.000Z" userName="TestUser" />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("hello")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("編集中です")).not.toBeInTheDocument();
+    await user.click(screen.getByText("hello"));
+    expect(screen.queryByRole("button", { name: /送信|保存|編集|削除/ })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
   });
 
   it("does not offer editing for another user's message", async () => {

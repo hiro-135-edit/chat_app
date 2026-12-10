@@ -1,9 +1,7 @@
 // /src/app/rooms/[id]/page.tsx
 import type { RoomDetail } from "@/types/room";
 import RoomChat from "../../components/RoomChat";
-import { notFound, redirect } from "next/navigation";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/nextauth/auth";
+import { notFound } from "next/navigation";
 import { fetchBackend } from "@/lib/bff/backend";
 
 // Next15以降ではparamsをPromise(awaitにしないといけない模様)
@@ -27,14 +25,10 @@ const fetchRoom = async (roomId: string): Promise<RoomDetail | null> => {
 };
 
 const RoomPage = async ({ params }: Props) => {
-  // 別タブやURLの直接入力でも、データ取得前に認証を確認する。
-  const session = await getServerSession(authOptions);
-  if (!session?.userId) redirect("/");
-
   // ここでparamsをawaitしてからidを取り出す
   const { roomId } = await params;
 
-  // 認証済みのサーバー処理からRailsへ問い合わせる。
+  // 閲覧は公開し、サーバーから共有トークン付きでRailsへ問い合わせる。
   const room = await fetchRoom(roomId);
 
   if (!room) {

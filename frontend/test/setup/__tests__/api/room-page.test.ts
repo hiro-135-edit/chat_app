@@ -15,7 +15,7 @@ jest.mock("@/app/components/RoomChat", () => ({
   default: () => null,
 }));
 
-describe("room page authentication", () => {
+describe("public room page", () => {
   let RoomPage: typeof import("@/app/rooms/[roomId]/page").default;
   let fetchMock: jest.Mock;
   const redirectError = new Error("redirect to home");
@@ -34,17 +34,8 @@ describe("room page authentication", () => {
     RoomPage = (await import("@/app/rooms/[roomId]/page")).default;
   });
 
-  it.each([null, {}, { userId: "" }])("redirects before fetching room data without a valid session (%s)", async (session) => {
+  it.each([null, {}, { userId: "" }, { userId: "10" }])("renders the room regardless of session (%s)", async (session) => {
     mockGetServerSession.mockResolvedValue(session);
-
-    await expect(RoomPage(params())).rejects.toBe(redirectError);
-
-    expect(mockRedirect).toHaveBeenCalledWith("/");
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(mockNotFound).not.toHaveBeenCalled();
-  });
-
-  it("renders the room for an authenticated user using a fresh server-side request", async () => {
     fetchMock.mockResolvedValue(Response.json({
       id: 7,
       title: "Room",
@@ -55,7 +46,13 @@ describe("room page authentication", () => {
     const page = await RoomPage(params());
 
     expect(page.type).toBe("main");
-    expect(mockGetServerSession).toHaveBeenCalledTimes(1);
+    expect(page.props.children.props.children.props).toEqual({
+      roomId: 7,
+      roomTitle: "Room",
+      roomTime: "2026/11/27 12:00",
+      userName: "Alice",
+    });
+    expect(mockGetServerSession).not.toHaveBeenCalled();
     expect(mockRedirect).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/rooms/7", {
@@ -69,7 +66,7 @@ describe("room page authentication", () => {
 
     await expect(RoomPage(params())).rejects.toBe(notFoundError);
 
-    expect(mockGetServerSession).toHaveBeenCalledTimes(1);
+    expect(mockGetServerSession).not.toHaveBeenCalled();
     expect(mockNotFound).toHaveBeenCalledTimes(1);
     expect(mockRedirect).not.toHaveBeenCalled();
   });

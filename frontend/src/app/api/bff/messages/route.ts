@@ -9,16 +9,8 @@ export async function GET(req: NextRequest) {
   if (!roomId)
     return NextResponse.json({ error: "missing_room_id" }, { status: 400 });
 
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const userId = session.userId;
-
   const railsRes = await fetchBackend(`/api/rooms/${roomId}/messages`, {
     method: "GET",
-    headers: {
-      "X-User-Id": String(userId),
-    },
     cache: "no-store",
   });
 

@@ -76,13 +76,17 @@ describe("BFF request and response contracts", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([null, {}, { userId: "" }])("rejects room detail reads without a valid session (%s)", async (session) => {
+  it.each([null, {}, { userId: "" }])("allows public room detail reads (%s)", async (session) => {
     mockGetServerSession.mockResolvedValue(session);
+    fetchMock.mockResolvedValue(Response.json({ id: 7 }));
     const response = await room.GET(request("rooms/7"), roomContext());
 
-    expect(response.status).toBe(401);
-    await expect(response.json()).resolves.toEqual({ error: "unauthorized" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ id: 7 });
+    expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/rooms/7", {
+      cache: "no-store", headers: { "X-BFF-Token": "test-token" },
+    });
+    expect(mockGetServerSession).not.toHaveBeenCalled();
   });
 
   it("allows authenticated room detail reads with no-store and the shared token", async () => {
@@ -92,7 +96,7 @@ describe("BFF request and response contracts", () => {
     expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/rooms/7", {
       cache: "no-store", headers: { "X-BFF-Token": "test-token" },
     });
-    expect(mockGetServerSession).toHaveBeenCalledTimes(1);
+    expect(mockGetServerSession).not.toHaveBeenCalled();
   });
 
   it("forwards Rails errors without replacing their status or body", async () => {
@@ -139,7 +143,7 @@ describe("BFF request and response contracts", () => {
     await expect(response.json()).resolves.toEqual({ error: "forbidden" });
   });
 
-  it("checks roomId before session on message reads", async () => {
+  it("requires roomId on public message reads", async () => {
     mockGetServerSession.mockResolvedValue(null);
     const response = await messages.GET(request("messages"));
     expect(response.status).toBe(400);
@@ -147,15 +151,32 @@ describe("BFF request and response contracts", () => {
     expect(mockGetServerSession).not.toHaveBeenCalled();
   });
 
-  it("preserves session-only validation on message reads", async () => {
-    mockGetServerSession.mockResolvedValue({});
-    fetchMock.mockResolvedValue(Response.json([]));
+  it.each([null, {}, { userId: "10" }])("allows public message reads (%s)", async (session) => {
+    mockGetServerSession.mockResolvedValue(session);
+    const data = [{ id: 9, body: "hello", user: { id: 10, name: "Alice" } }];
+    fetchMock.mockResolvedValue(Response.json(data));
     const response = await messages.GET(request("messages?roomId=7"));
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(data);
     expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/rooms/7/messages", {
       method: "GET", cache: "no-store",
-      headers: { "X-BFF-Token": "test-token", "X-User-Id": "undefined" },
+      headers: { "X-BFF-Token": "test-token" },
     });
+    expect(mockGetServerSession).not.toHaveBeenCalled();
+  });
+
+  it.each(["POST", "PATCH", "DELETE"])("rejects anonymous message %s requests before contacting Rails", async (method) => {
+    mockGetServerSession.mockResolvedValue(null);
+    const body = { body: "forged post", user_id: "10" };
+    const response = method === "POST"
+      ? await messages.POST(request("messages?roomId=7", method, body))
+      : method === "PATCH"
+        ? await message.PATCH(request("messages/9?roomId=7", method, body), messageContext())
+        : await message.DELETE(request("messages/9?roomId=7", method), messageContext());
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toEqual({ error: "unauthorized" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each(["POST", "PATCH"])("forwards %s message identity, body and upstream status", async (method) => {

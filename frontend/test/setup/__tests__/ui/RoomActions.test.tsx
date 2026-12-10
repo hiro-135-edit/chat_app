@@ -121,47 +121,33 @@ describe('header navigation and room creation', () => {
 });
 describe('room ownership and deletion', () => {
     const room = { id: 1, title: 'Room', user_id: 1, created_at: '2026-01-01T00:00:00Z', user: { id: 1, name: 'Alice' } };
-    it('requires login before following a room link', async () => {
+    it('allows guests to follow a room link without offering deletion', () => {
         (useSession as jest.Mock).mockReturnValue({ data: null, status: 'unauthenticated' });
-        const login = jest.fn();
-        renderUI(<RoomsList rooms={[room]} onLoginClick={login}/>);
-        await userEvent.click(screen.getByRole('link'));
-        expect(login).toHaveBeenCalled();
+        renderUI(<RoomsList rooms={[room]}/>);
+        const link = screen.getByRole('link');
+        expect(link).toHaveAttribute('href', '/rooms/1');
+        expect(fireEvent.click(link)).toBe(true);
+        expect(toast.error).not.toHaveBeenCalled();
         expect(screen.queryByLabelText('ルーム操作')).not.toBeInTheDocument();
     });
-    it.each(['unauthenticated', 'loading'])('blocks middle-click navigation while %s and offers login', (status) => {
+    it.each(['unauthenticated', 'loading', 'authenticated'])('allows middle-click navigation while %s', (status) => {
         (useSession as jest.Mock).mockReturnValue({ data: null, status });
-        const login = jest.fn();
-        renderUI(<RoomsList rooms={[room]} onLoginClick={login}/>);
-        const event = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
-
-        fireEvent(screen.getByRole('link'), event);
-
-        expect(event.defaultPrevented).toBe(true);
-        expect(login).toHaveBeenCalledTimes(1);
-        expect(toast.error).toHaveBeenCalledWith('投稿するにはログインが必要です');
-    });
-    it('preserves middle-click navigation for authenticated users', () => {
-        const login = jest.fn();
-        renderUI(<RoomsList rooms={[room]} onLoginClick={login}/>);
+        renderUI(<RoomsList rooms={[room]}/>);
         const event = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
 
         fireEvent(screen.getByRole('link'), event);
 
         expect(event.defaultPrevented).toBe(false);
-        expect(login).not.toHaveBeenCalled();
         expect(toast.error).not.toHaveBeenCalled();
     });
     it('preserves the browser context menu on right-click', () => {
         (useSession as jest.Mock).mockReturnValue({ data: null, status: 'unauthenticated' });
-        const login = jest.fn();
-        renderUI(<RoomsList rooms={[room]} onLoginClick={login}/>);
+        renderUI(<RoomsList rooms={[room]}/>);
         const event = new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true });
 
         fireEvent(screen.getByRole('link'), event);
 
         expect(event.defaultPrevented).toBe(false);
-        expect(login).not.toHaveBeenCalled();
     });
     it('does not offer deletion of another users room', () => {
         renderUI(<RoomsList rooms={[{ ...room, user_id: 2 }]}/>);

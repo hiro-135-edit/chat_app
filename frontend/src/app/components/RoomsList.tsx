@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import type { MouseEvent } from "react";
 import RoomMenuButton from "./RoomMenuButton";
 import ConfirmPopup from "./ConfirmPopup";
 import { toast } from "@/lib/toastPopup";
@@ -23,10 +22,9 @@ const formatJST = (iso: string) =>
 
 type Props = {
   rooms: Room[];
-  onLoginClick?: () => void;
 };
 
-const RoomsList = ({ rooms, onLoginClick }: Props) => {
+const RoomsList = ({ rooms }: Props) => {
   const { data: session, status } = useSession();
   const router = useRouter();
 
@@ -49,14 +47,6 @@ const RoomsList = ({ rooms, onLoginClick }: Props) => {
   const [busy, setBusy] = useState(false);
   const sleep = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms));
-
-  const handleRoomClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (status !== "authenticated") {
-      e.preventDefault();
-      toast.error("投稿するにはログインが必要です");
-      onLoginClick?.();
-    }
-  };
 
   const onDelete = async () => {
     if (!confirmRoom || busy) return;
@@ -108,10 +98,6 @@ const RoomsList = ({ rooms, onLoginClick }: Props) => {
           <Link
             key={room.id}
             href={`/rooms/${room.id}`}
-            onClick={handleRoomClick}
-            onAuxClick={(event) => {
-              if (event.button === 1) handleRoomClick(event);
-            }}
             className="!cursor-pointer"
           >
             <div className="rounded-2xl bg-white shadow-sm border border-slate-300 mb-3 hover:bg-slate-50 overflow-hidden flex items-stretch ">

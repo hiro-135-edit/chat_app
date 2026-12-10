@@ -12,10 +12,6 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Params },
 ) {
-  const session = await getServerSession(authOptions);
-  if (!session?.userId)
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
   const { roomId } = await params;
   const railsRes = await fetchBackend(`/api/rooms/${roomId}`, {
     cache: "no-store",

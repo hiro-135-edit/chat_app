@@ -40,6 +40,7 @@ const RoomChat = ({ roomId, roomTitle, userName }: RoomChatProps) => {
     shouldJumpRef.current = true;
   }, []);
   const {
+    canPost,
     messages,
     text,
     setText,
@@ -69,7 +70,7 @@ const RoomChat = ({ roomId, roomTitle, userName }: RoomChatProps) => {
   };
 
   const openMenu = (event: React.MouseEvent, message: Message) => {
-    if (!message.isMe) return;
+    if (!canPost || !message.isMe) return;
 
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) return;
@@ -225,12 +226,13 @@ const RoomChat = ({ roomId, roomTitle, userName }: RoomChatProps) => {
 
         {messages.length === 0 && (
           <p className="text-xs text-slate-500 text-center mt-8">
-            まだメッセージがありません。最初の一言を送ってみましょう。
+            まだメッセージがありません。
+            {canPost && "最初の一言を送ってみましょう。"}
           </p>
         )}
       </div>
 
-      {editingId !== null && (
+      {canPost && editingId !== null && (
         <div className="fixed bottom-14 lg:w-11/12 w-full left-1/2 -translate-x-1/2 px-3 z-20">
           <div className="flex items-center gap-2">
             <div className="flex-1 rounded-t-2xl border border-slate-200 border-b-0 bg-amber-50 px-4 py-2 text-sm text-amber-700 shadow-sm">
@@ -241,41 +243,49 @@ const RoomChat = ({ roomId, roomTitle, userName }: RoomChatProps) => {
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="fixed bottom-0 lg:w-11/12 w-full left-1/2 -translate-x-1/2 h-14 px-3 flex items-center gap-2 border-t border-slate-200 bg-white z-20"
-      >
-        <input
-          suppressHydrationWarning
-          type="text"
-          className="flex-1 rounded-full border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400"
-          placeholder={
-            editingId !== null ? "メッセージを編集..." : "メッセージを送信..."
-          }
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-
-        <button
-          type="submit"
-          className="text-sm font-semibold text-cyan-400 disabled:opacity-40"
-          disabled={!text.trim() || busy}
+      {canPost ? (
+        <form
+          onSubmit={handleSubmit}
+          className="fixed bottom-0 lg:w-11/12 w-full left-1/2 -translate-x-1/2 h-14 px-3 flex items-center gap-2 border-t border-slate-200 bg-white z-20"
         >
-          {editingId !== null ? "保存" : "送信"}
-        </button>
+          <input
+            suppressHydrationWarning
+            type="text"
+            className="flex-1 rounded-full border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400"
+            placeholder={
+              editingId !== null ? "メッセージを編集..." : "メッセージを送信..."
+            }
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
 
-        {editingId !== null && (
           <button
-            type="button"
-            className="text-sm font-semibold text-slate-500"
-            onClick={cancelEdit}
+            type="submit"
+            className="text-sm font-semibold text-cyan-400 disabled:opacity-40"
+            disabled={!text.trim() || busy}
           >
-            キャンセル
+            {editingId !== null ? "保存" : "送信"}
           </button>
-        )}
-      </form>
 
-      {menu && selectedMessage && (
+          {editingId !== null && (
+            <button
+              type="button"
+              className="text-sm font-semibold text-slate-500"
+              onClick={cancelEdit}
+            >
+              キャンセル
+            </button>
+          )}
+        </form>
+      ) : (
+        <div className="fixed bottom-0 lg:w-11/12 w-full left-1/2 -translate-x-1/2 h-14 px-3 flex items-center justify-center border-t border-slate-200 bg-white z-20">
+          <p className="text-xs sm:text-sm text-slate-600">
+            発言するには、上部メニューからログインしてください。
+          </p>
+        </div>
+      )}
+
+      {canPost && menu && selectedMessage && (
         <>
           <div className="fixed inset-0 z-40 bg-black/5" onClick={closeMenu} />
 

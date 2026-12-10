@@ -17,6 +17,8 @@ export type Message = {
 export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const myId = status === "authenticated" ? session?.userId : undefined;
+  const canPost = Boolean(myId);
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -26,6 +28,8 @@ export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
   const [originalText, setOriginalText] = useState("");
 
   const startEdit = (message: Message) => {
+    if (!canPost) return;
+
     setEditingId(message.id);
     setText(message.body);
     setOriginalText(message.body);
@@ -61,8 +65,6 @@ export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
       return;
     }
 
-    const myId = session?.userId;
-
     const messageList: Message[] = Array.isArray(responseData)
       ? responseData.map((message) => ({
           id: message.id,
@@ -76,10 +78,10 @@ export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
 
     onMessagesLoaded();
     setMessages(messageList);
-  }, [roomId, session?.userId, onMessagesLoaded]);
+  }, [roomId, myId, onMessagesLoaded]);
 
   const deleteMessage = async (message: Message) => {
-    if (busy) return;
+    if (!canPost || busy) return;
 
     setBusy(true);
 
@@ -217,7 +219,7 @@ export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
 
   const submitMessage = async () => {
     const trimmedText = text.trim();
-    if (!trimmedText || busy) return;
+    if (!canPost || !trimmedText || busy) return;
 
     if (editingId !== null) {
       await updateMessage(trimmedText);
@@ -228,11 +230,12 @@ export function useRoomMessages(roomId: number, onMessagesLoaded: () => void) {
   };
 
   useEffect(() => {
-    if (status !== "authenticated") return;
+    if (status === "loading") return;
     loadMessages();
   }, [status, loadMessages]);
 
   return {
+    canPost,
     messages,
     text,
     setText,
