@@ -1,6 +1,7 @@
 "use client";
 
-import { Button } from "@headlessui/react";
+import { Dialog } from "@headlessui/react";
+import { Trash2 } from "lucide-react";
 
 type Props = {
   open: boolean;
@@ -10,49 +11,57 @@ type Props = {
   onConfirm: () => void;
 };
 
-const ConfirmPopup = ({
+export default function ConfirmPopup({
   open,
   title,
   busy = false,
   onCancel,
   onConfirm,
-}: Props) => {
-  if (!open) return null;
-
+}: Props) {
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-      onClick={onCancel} // 背景クリックで閉じる
+    <Dialog
+      open={open}
+      onClose={() => {
+        if (!busy) onCancel();
+      }}
+      className="fixed inset-0 z-50"
     >
       <div
-        className="w-full max-w-sm rounded-xl bg-white shadow-lg border border-slate-200 p-4"
-        onClick={(e) => e.stopPropagation()} // 中身クリックでは閉じない
-      >
-        <h3 className="sm:text-base text-sm font-semibold text-slate-800">
-          {title}
-        </h3>
-
-        <div className="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            className="px-3 py-2 sm:text-sm text-xs rounded-md border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
-            onClick={onCancel}
-            disabled={busy}
-          >
-            いいえ
-          </Button>
-
-          <Button
-            type="button"
-            className="px-3 py-2 sm:text-sm text-xs rounded-md bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
-            onClick={onConfirm}
-            disabled={busy}
-          >
-            {busy ? "削除中..." : "はい"}
-          </Button>
-        </div>
+        className="fixed inset-0 bg-slate-900/30 backdrop-blur-sm"
+        aria-hidden="true"
+      />
+      <div className="fixed inset-0 flex items-center justify-center p-4">
+        <Dialog.Panel className="dialog-card">
+          <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-500">
+            <Trash2 size={23} aria-hidden="true" />
+          </span>
+          <Dialog.Title className="text-lg font-bold text-slate-800">
+            {title}
+          </Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm text-slate-500">
+            削除したルームは元に戻せません。
+          </Dialog.Description>
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={onCancel}
+              disabled={busy}
+            >
+              いいえ
+            </button>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+              onClick={onConfirm}
+              disabled={busy}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              {busy ? "削除中..." : "はい"}
+            </button>
+          </div>
+        </Dialog.Panel>
       </div>
-    </div>
+    </Dialog>
   );
-};
-export default ConfirmPopup;
+}

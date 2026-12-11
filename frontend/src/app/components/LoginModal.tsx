@@ -63,13 +63,9 @@ const LoginModal = ({ opened, onClose }: Props) => {
       redirect: false,
     });
 
-    console.log("signup signIn result:", res);
-    console.log("signup signIn error:", res?.error);
-
     if (res?.error === "REGISTER_OK") {
       setMsg({ type: "success", text: errorMessages(res.error) });
 
-      // ログインタブへ戻す（ついでにログイン欄へメールをコピー）
       setEmailL(emailS);
       setPassL("");
       setBusy(false);

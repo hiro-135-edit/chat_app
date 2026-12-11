@@ -1,7 +1,9 @@
 /** @jest-environment node */
 
+// メッセージ投稿APIをNode.js上で直接呼び、入力不足・未ログイン・作成成功の応答を確認します。
 import { NextRequest } from 'next/server'
 
+// ログイン確認をモック（結果を指定できる代用品）に置き換えます。
 const mockGetServerSession = jest.fn()
 
 jest.mock('next-auth', () => ({
@@ -11,6 +13,7 @@ jest.mock('next-auth', () => ({
 describe('POST /api/bff/messages', () => {
   let POST: typeof import('@/app/api/bff/messages/route').POST
 
+  // 各テストの前に設定とモックを初期化し、実際のRailsへ通信しない状態でAPIを読み直します。
   beforeEach(async () => {
     jest.resetModules()
 
@@ -23,6 +26,7 @@ describe('POST /api/bff/messages', () => {
     ;({ POST } = await import('@/app/api/bff/messages/route'))
   })
 
+  // 本文があってもURLにルームIDがなければ、400と missing_room_id を返すことを確認します。
   it('returns 400 when roomId missing', async () => {
     mockGetServerSession.mockResolvedValue({ userId: 1 })
 
@@ -37,6 +41,7 @@ describe('POST /api/bff/messages', () => {
     await expect(res.json()).resolves.toEqual({ error: 'missing_room_id' })
   })
 
+  // ルームIDがあっても未ログインなら、401と unauthorized を返すことを確認します。
   it('returns 401 when unauthenticated', async () => {
     mockGetServerSession.mockResolvedValue(null)
 
@@ -51,6 +56,7 @@ describe('POST /api/bff/messages', () => {
     await expect(res.json()).resolves.toEqual({ error: 'unauthorized' })
   })
 
+  // Railsが投稿を作成した状況を再現し、201と作成したメッセージIDを返すことを確認します。
   it('proxies to rails when ok', async () => {
     mockGetServerSession.mockResolvedValue({ userId: 10 })
 

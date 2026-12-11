@@ -3,6 +3,7 @@ import type { Room } from "@/types/room";
 import "./globals.css";
 import "@mantine/core/styles.css";
 import RoomsList from "./components/RoomsList";
+import CommunityBanner from "./components/CommunityBanner";
 import { cookies } from "next/headers";
 
 const fetchRooms = async (): Promise<Room[]> => {
@@ -25,8 +26,9 @@ const Home = async () => {
   const rooms = await fetchRooms();
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 flex justify-center">
-      <div className="w-full max-w-3xl space-y-4">
+    <main id="main-content" className="home-page">
+      <CommunityBanner />
+      <div className="rooms-content">
         <RoomsList rooms={rooms} />
       </div>
     </main>

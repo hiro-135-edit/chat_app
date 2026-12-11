@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="170" viewBox="0 0 240 170" fill="none">
+<defs><linearGradient id="shirt" x1="83" y1="109" x2="162" y2="176" gradientUnits="userSpaceOnUse"><stop stop-color="#2FC5D9"/><stop offset="1" stop-color="#079DBF"/></linearGradient><linearGradient id="screen" x1="86" y1="136" x2="150" y2="174" gradientUnits="userSpaceOnUse"><stop stop-color="#C6F4FB"/><stop offset="1" stop-color="#7EDDEC"/></linearGradient></defs>
+<ellipse cx="123" cy="155" rx="126" ry="49" fill="#A9EAF4"/>
+<path d="M47 38c0-12 10-20 24-20s24 8 24 20-10 20-24 20l-12 8 3-10C53 54 47 47 47 38Z" fill="#72DEEE"/>
+<circle cx="61" cy="38" r="2.8" fill="white"/><circle cx="71" cy="38" r="2.8" fill="white"/><circle cx="81" cy="38" r="2.8" fill="white"/>
+<path d="M157 17c0-11 9-17 21-17s23 6 23 17-10 18-23 18h-2l-9 8 1-10c-7-3-11-9-11-16Z" fill="#8EE4F1"/>
+<circle cx="168" cy="17" r="2.5" fill="white"/><circle cx="178" cy="17" r="2.5" fill="white"/><circle cx="188" cy="17" r="2.5" fill="white"/>
+<path d="M4 167c0-30 10-55 31-55 26 0 39 21 39 55" fill="#57CADF"/>
+<path d="M8 118c10-17 2-43 22-51 20-8 33 4 30 23l-8 42-44-14Z" fill="#186E92"/>
+<path d="M52 81c0 0 10 29 0 38-8 6-24-1-27-12-3-10 6-17 15-24l12-2Z" fill="#FFD7BE"/>
+<path d="m40 114 12-4 6 18-16 3-2-17Z" fill="#FFD7BE"/>
+<path d="m29 88 14-3 12-6c-4-11-20-12-26-3v12Z" fill="#186E92"/>
+<circle cx="48" cy="95" r="1.4" fill="#21516A"/><path d="M46 105c3 2 5 2 7 0" stroke="#CC8B72" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M167 167c0-31 11-55 37-55s36 24 36 55" fill="#45BCD4"/>
+<path d="M181 86c-2-17 9-27 25-25 16 1 20 13 17 26l-5 27-36-28Z" fill="#206E91"/>
+<path d="M187 82c-6 8-7 26 1 33 9 7 26-1 29-15l-5-16-25-2Z" fill="#FFD7BE"/>
+<path d="m196 112 13-2 1 17-17 1 3-16Z" fill="#FFD7BE"/>
+<path d="m183 78 7 11 7-9c6 7 15 9 22 9l-3-15-33 4Z" fill="#206E91"/>
+<circle cx="190" cy="96" r="1.4" fill="#21516A"/><path d="M187 105c3 2 5 2 7 0" stroke="#CC8B72" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M74 170v-18c0-25 16-42 46-42 29 0 45 17 45 42v18" fill="url(#shirt)"/>
+<path d="m112 102 17 0 1 16c-5 6-14 6-20 0l2-16Z" fill="#FFCEB0"/>
+<ellipse cx="120" cy="85" rx="22" ry="26" fill="#FFDDC3"/>
+<path d="M98 84c-8-24 10-37 29-33 8 2 13-3 13-3 7 9 5 17-1 21 3 7 2 13 1 17l-7-15c-13 5-24-2-24-2l-6 17-5-2Z" fill="#237B9B"/>
+<circle cx="112" cy="88" r="1.6" fill="#21516A"/><circle cx="129" cy="88" r="1.6" fill="#21516A"/>
+<path d="M113 99c4 5 10 5 14 0" fill="white"/>
+<path d="M82 137c-1-3 1-5 4-5h69c3 0 5 2 4 5l-5 33H87l-5-33Z" fill="url(#screen)" stroke="#64CFE3" stroke-width="2"/>
+<circle cx="121" cy="152" r="5" fill="#E4FAFE"/>
+<path d="M68 169h105" stroke="#218FAC" stroke-width="3" stroke-linecap="round"/>
+</svg>

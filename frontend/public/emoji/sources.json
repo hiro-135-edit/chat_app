@@ -1,0 +1,37 @@
+{
+  "project": "Microsoft Fluent Emoji",
+  "license": "MIT",
+  "copyright": "Microsoft Corporation",
+  "assets": [
+    {
+      "file": "mountain.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Mountain/Color/mountain_color.svg",
+      "sha256": "c02ea32f4c1e756eca0b9dc77b1aebd2e48e81f368c68bf45165c3fc1723b936"
+    },
+    {
+      "file": "video_game.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Video%20game/Color/video_game_color.svg",
+      "sha256": "6f04069cc291fb9dba619d6a6363d2530c266ce5ac08b454f5f1e21b25aafa80"
+    },
+    {
+      "file": "hot_beverage.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Hot%20beverage/Color/hot_beverage_color.svg",
+      "sha256": "5aa5c0030c1be77bf4ab276f2496962a3b044ed22fa3709cf36f116fbdd13d45"
+    },
+    {
+      "file": "open_book.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Open%20book/Color/open_book_color.svg",
+      "sha256": "ddd214b2383ba8206a8519003fbb8b345eb2a1a77ae860e732b11daa76776582"
+    },
+    {
+      "file": "headphone.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Headphone/Color/headphone_color.svg",
+      "sha256": "569f0784d5d984d19c202855aeb1654277114f8764ed14e2364947f78fe65aff"
+    },
+    {
+      "file": "speech_balloon.svg",
+      "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Speech%20balloon/Color/speech_balloon_color.svg",
+      "sha256": "3166b258bd24468e8fff08c2bc8215d11f2b819f8ff6b2349b3ffddc9e6935e9"
+    }
+  ]
+}

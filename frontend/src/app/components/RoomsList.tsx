@@ -1,141 +1,275 @@
-// src/app/components/RoomsList.tsx
 "use client";
 
 import type { Room } from "@/types/room";
-import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
-import RoomMenuButton from "./RoomMenuButton";
+import { useState, useEffect, useMemo } from "react";
+import {
+  ChevronDown,
+  Flame,
+  Info,
+  LayoutGrid,
+  List,
+  MessagesSquare,
+  Search,
+  SearchX,
+  Sparkles,
+  UserRound,
+  X,
+} from "lucide-react";
+import RoomCard from "./RoomCard";
+import CreateRoomButton from "./CreateRoomButton";
 import ConfirmPopup from "./ConfirmPopup";
 import { toast } from "@/lib/toastPopup";
 
-const formatJST = (iso: string) =>
-  new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-
-type Props = {
-  rooms: Room[];
-};
+type Props = { rooms: Room[] };
+type Sort = "newest" | "oldest" | "title";
 
 const RoomsList = ({ rooms }: Props) => {
   const { data: session, status } = useSession();
   const router = useRouter();
-
   const [mounted, setMounted] = useState(false);
+  const [list, setList] = useState<Room[]>(rooms);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "mine">("all");
+  const [sort, setSort] = useState<Sort>("newest");
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const [confirmRoom, setConfirmRoom] = useState<Room | null>(null);
+  const [busy, setBusy] = useState(false);
+  const myUserId = status === "authenticated" ? session?.userId : undefined;
+
   useEffect(() => {
     setMounted(true);
+    const focusSearch = () => {
+      if (window.location.hash === "#room-search") {
+        document.getElementById("room-search")?.focus({ preventScroll: true });
+      }
+    };
+    focusSearch();
+    window.addEventListener("hashchange", focusSearch);
+    return () => window.removeEventListener("hashchange", focusSearch);
   }, []);
-
-  const myUserId = session?.userId ? Number(session.userId) : null;
-
-  const [list, setList] = useState<Room[]>(rooms);
-
-  // rooms が増減された場合、再描画
   useEffect(() => {
     setList(rooms);
   }, [rooms]);
+  useEffect(() => {
+    if (!myUserId) setFilter("all");
+  }, [myUserId]);
 
-  // ポップアップ
-  const [confirmRoom, setConfirmRoom] = useState<Room | null>(null);
-  const [busy, setBusy] = useState(false);
-  const sleep = (ms: number) =>
-    new Promise((resolve) => setTimeout(resolve, ms));
+  const visibleRooms = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase("ja");
+    return list
+      .filter(
+        (room) =>
+          (!term || room.title.toLocaleLowerCase("ja").includes(term)) &&
+          (filter !== "mine" || String(room.user_id) === String(myUserId)),
+      )
+      .sort((a, b) =>
+        sort === "title"
+          ? a.title.localeCompare(b.title, "ja")
+          : (sort === "newest" ? -1 : 1) *
+              (Date.parse(a.created_at) - Date.parse(b.created_at)) ||
+            b.id - a.id,
+      );
+  }, [list, query, filter, myUserId, sort]);
 
   const onDelete = async () => {
     if (!confirmRoom || busy) return;
-
     setBusy(true);
     try {
       const res = await fetch(`/api/bff/rooms/${confirmRoom.id}`, {
         method: "DELETE",
         cache: "no-store",
       });
-
       const data = await res.json().catch(() => null);
-
       if (!res.ok) {
         toast.error(data?.error ?? "削除に失敗しました");
         return;
       }
-
-      // 画面から消す
-      setList((prev) => prev.filter((r) => r.id !== confirmRoom.id));
+      setList((previous) =>
+        previous.filter((room) => room.id !== confirmRoom.id),
+      );
       setConfirmRoom(null);
       router.refresh();
-      setBusy(false);
-      await sleep(100);
       toast.success("削除しました");
     } catch (error) {
       console.error(error);
       toast.error("通信エラーが発生しました");
+    } finally {
+      setBusy(false);
     }
   };
 
-  if (list.length === 0) {
-    return (
-      <p className="text-sm text-slate-600">
-        まだ投稿がありません。「投稿する」から最初のルームを作成してみましょう。
-      </p>
-    );
-  }
-
   return (
-    <>
-      {list.map((room) => {
-        const canDelete =
-          mounted &&
-          status === "authenticated" &&
-          Number(myUserId) === Number(room.user_id);
-
-        return (
-          <Link
-            key={room.id}
-            href={`/rooms/${room.id}`}
-            className="!cursor-pointer"
+    <section
+      id="rooms"
+      className="room-directory"
+      aria-labelledby="rooms-heading"
+    >
+      <div className="room-discovery">
+        <div className="room-search">
+          <Search size={22} aria-hidden="true" />
+          <label htmlFor="room-search" className="sr-only">
+            ルームを検索
+          </label>
+          <input
+            id="room-search"
+            type="search"
+            placeholder="ルームを検索（例：ゲーム、雑談、勉強 など）"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="検索をクリア"
+              onClick={() => setQuery("")}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <div
+          className="room-filters"
+          role="group"
+          aria-label="ルームの絞り込み"
+        >
+          <button
+            type="button"
+            aria-pressed={filter === "all"}
+            className="filter-button"
+            onClick={() => {
+              setFilter("all");
+              setSort("newest");
+            }}
           >
-            <div className="rounded-2xl bg-white shadow-sm border border-slate-300 mb-3 hover:bg-slate-50 overflow-hidden flex items-stretch ">
-              <div className="min-w-0 flex-1 p-2 pr-0 sm:p-4 sm:pr-0">
-                <h2 className="text-[10px] line-clamp-3 sm:text-sm md:text-base font-semibold text-cyan-400 break-words">
-                  {room.title}
-                </h2>
-
-                <div className="flex items-center min-w-0">
-                  <p className="font-normal text-cyan-400 sm:pr-2 pr-1 text-[10px] sm:text-sm md:text-base truncate whitespace-nowrap">
-                    作成者:
-                  </p>
-                  <p className="font-normal text-[10px] sm:text-sm md:text-base truncate whitespace-nowrap">
-                    {room.user.name}
-                  </p>
-                  <p className="font-normal sm:pl-4 pl-2 text-cyan-400 sm:pr-2 pr-1 text-[10px] sm:text-sm md:text-base truncate whitespace-nowrap">
-                    時間:
-                  </p>
-                  <p className="text-[10px] sm:text-sm md:text-base truncate whitespace-nowrap">
-                    {formatJST(room.created_at)}
-                  </p>
-                </div>
-              </div>
-
-              {canDelete && (
-                <RoomMenuButton
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setConfirmRoom(room);
-                  }}
-                />
-              )}
-            </div>
-          </Link>
-        );
-      })}
-
+            <Sparkles size={18} aria-hidden="true" />
+            新着
+          </button>
+          <button
+            type="button"
+            disabled
+            className="filter-button"
+            title="人気順は準備中です"
+          >
+            <Flame size={18} aria-hidden="true" />
+            人気<span className="filter-soon">準備中</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={filter === "mine"}
+            disabled={!myUserId}
+            title={!myUserId ? "ログインすると利用できます" : undefined}
+            className="filter-button"
+            onClick={() => setFilter("mine")}
+          >
+            <UserRound size={18} aria-hidden="true" />
+            自分のルーム
+          </button>
+        </div>
+        <div className="directory-create hidden md:block">
+          <CreateRoomButton />
+        </div>
+      </div>
+      <div className="room-list-toolbar">
+        <div className="room-list-heading">
+          <MessagesSquare size={26} aria-hidden="true" />
+          <h2 id="rooms-heading">
+            {filter === "mine" ? "自分のルーム" : "ルーム一覧"}
+          </h2>
+          <span className="room-total" role="status">
+            {query.trim()
+              ? `${visibleRooms.length} / ${list.length} 件`
+              : `全 ${visibleRooms.length} 件`}
+          </span>
+        </div>
+        <div className="room-display-options">
+          <label className="room-sort" htmlFor="room-sort">
+            <span>並び替え</span>
+            <span className="sort-select">
+              <select
+                id="room-sort"
+                value={sort}
+                onChange={(event) => setSort(event.target.value as Sort)}
+              >
+                <option value="newest">新着順</option>
+                <option value="oldest">古い順</option>
+                <option value="title">名前順</option>
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </span>
+          </label>
+          <div className="view-switch" role="group" aria-label="表示形式">
+            <button
+              type="button"
+              aria-label="グリッド表示"
+              aria-pressed={view === "grid"}
+              onClick={() => setView("grid")}
+            >
+              <LayoutGrid size={21} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="リスト表示"
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              <List size={23} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+      {visibleRooms.length ? (
+        <div
+          className={`room-grid ${view === "list" ? "room-grid--list" : ""}`}
+        >
+          {visibleRooms.map((room) => (
+            <RoomCard
+              key={room.id}
+              room={room}
+              canDelete={
+                mounted &&
+                !!myUserId &&
+                String(myUserId) === String(room.user_id)
+              }
+              onDelete={() => setConfirmRoom(room)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="rooms-empty">
+          {query ? (
+            <SearchX size={36} aria-hidden="true" />
+          ) : (
+            <MessagesSquare size={36} aria-hidden="true" />
+          )}
+          <h3>
+            {query
+              ? "ルームが見つかりませんでした"
+              : filter === "mine"
+                ? "作成したルームはまだありません"
+                : "まだルームがありません"}
+          </h3>
+          <p>
+            {query
+              ? "別のキーワードで検索してみてください。"
+              : "「ルーム作成」から、最初の会話をはじめましょう。"}
+          </p>
+          {query && (
+            <button
+              type="button"
+              className="button-secondary mt-4"
+              onClick={() => setQuery("")}
+            >
+              検索条件をクリア
+            </button>
+          )}
+        </div>
+      )}
+      <p className="feature-note">
+        <Info size={15} aria-hidden="true" />
+        人気順・保存・通知・カテゴリー・メッセージ件数は準備中です。カードのイラストは装飾です。
+      </p>
       <ConfirmPopup
         open={!!confirmRoom}
         title="ルームを削除しますか？"
@@ -145,8 +279,7 @@ const RoomsList = ({ rooms }: Props) => {
         }}
         onConfirm={onDelete}
       />
-    </>
+    </section>
   );
 };
-
 export default RoomsList;
