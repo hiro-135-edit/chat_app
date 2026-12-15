@@ -51,7 +51,7 @@ describe("public room page", () => {
     const page = await RoomPage(params());
 
     expect(page.type).toBe("main");
-    expect(page.props.children.props.children.props).toEqual({
+    expect(page.props.children[1].props.children.props).toEqual({
       roomId: 7,
       roomTitle: "Room",
       roomTime: "2026/11/27 12:00",

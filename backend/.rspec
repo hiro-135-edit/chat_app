@@ -1,1 +1,2 @@
+# RSpecの実行時に共通設定の spec/spec_helper.rb を先に読み込みます。
 --require spec_helper

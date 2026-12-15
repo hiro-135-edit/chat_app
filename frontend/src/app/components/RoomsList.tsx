@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
 import {
   ChevronDown,
-  Flame,
+  History,
   Info,
   LayoutGrid,
   List,
@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import RoomCard from "./RoomCard";
+import RoomLibrary from "./RoomLibrary";
 import CreateRoomButton from "./CreateRoomButton";
 import ConfirmPopup from "./ConfirmPopup";
 import { toast } from "@/lib/toastPopup";
@@ -31,7 +32,7 @@ const RoomsList = ({ rooms }: Props) => {
   const [mounted, setMounted] = useState(false);
   const [list, setList] = useState<Room[]>(rooms);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "mine">("all");
+  const [filter, setFilter] = useState<"all" | "mine" | "history">("all");
   const [sort, setSort] = useState<Sort>("newest");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [confirmRoom, setConfirmRoom] = useState<Room | null>(null);
@@ -53,7 +54,8 @@ const RoomsList = ({ rooms }: Props) => {
     setList(rooms);
   }, [rooms]);
   useEffect(() => {
-    if (!myUserId) setFilter("all");
+    if (!myUserId)
+      setFilter((previous) => (previous === "mine" ? "all" : previous));
   }, [myUserId]);
 
   const visibleRooms = useMemo(() => {
@@ -148,12 +150,12 @@ const RoomsList = ({ rooms }: Props) => {
           </button>
           <button
             type="button"
-            disabled
+            aria-pressed={filter === "history"}
             className="filter-button"
-            title="人気順は準備中です"
+            onClick={() => setFilter("history")}
           >
-            <Flame size={18} aria-hidden="true" />
-            人気<span className="filter-soon">準備中</span>
+            <History size={18} aria-hidden="true" />
+            閲覧履歴
           </button>
           <button
             type="button"
@@ -171,105 +173,111 @@ const RoomsList = ({ rooms }: Props) => {
           <CreateRoomButton />
         </div>
       </div>
-      <div className="room-list-toolbar">
-        <div className="room-list-heading">
-          <MessagesSquare size={26} aria-hidden="true" />
-          <h2 id="rooms-heading">
-            {filter === "mine" ? "自分のルーム" : "ルーム一覧"}
-          </h2>
-          <span className="room-total" role="status">
-            {query.trim()
-              ? `${visibleRooms.length} / ${list.length} 件`
-              : `全 ${visibleRooms.length} 件`}
-          </span>
-        </div>
-        <div className="room-display-options">
-          <label className="room-sort" htmlFor="room-sort">
-            <span>並び替え</span>
-            <span className="sort-select">
-              <select
-                id="room-sort"
-                value={sort}
-                onChange={(event) => setSort(event.target.value as Sort)}
-              >
-                <option value="newest">新着順</option>
-                <option value="oldest">古い順</option>
-                <option value="title">名前順</option>
-              </select>
-              <ChevronDown size={16} aria-hidden="true" />
-            </span>
-          </label>
-          <div className="view-switch" role="group" aria-label="表示形式">
-            <button
-              type="button"
-              aria-label="グリッド表示"
-              aria-pressed={view === "grid"}
-              onClick={() => setView("grid")}
-            >
-              <LayoutGrid size={21} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="リスト表示"
-              aria-pressed={view === "list"}
-              onClick={() => setView("list")}
-            >
-              <List size={23} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </div>
-      {visibleRooms.length ? (
-        <div
-          className={`room-grid ${view === "list" ? "room-grid--list" : ""}`}
-        >
-          {visibleRooms.map((room) => (
-            <RoomCard
-              key={room.id}
-              room={room}
-              canDelete={
-                mounted &&
-                !!myUserId &&
-                String(myUserId) === String(room.user_id)
-              }
-              onDelete={() => setConfirmRoom(room)}
-            />
-          ))}
-        </div>
+      {filter === "history" ? (
+        <RoomLibrary kind="history" embedded query={query} />
       ) : (
-        <div className="rooms-empty">
-          {query ? (
-            <SearchX size={36} aria-hidden="true" />
-          ) : (
-            <MessagesSquare size={36} aria-hidden="true" />
-          )}
-          <h3>
-            {query
-              ? "ルームが見つかりませんでした"
-              : filter === "mine"
-                ? "作成したルームはまだありません"
-                : "まだルームがありません"}
-          </h3>
-          <p>
-            {query
-              ? "別のキーワードで検索してみてください。"
-              : "「ルーム作成」から、最初の会話をはじめましょう。"}
-          </p>
-          {query && (
-            <button
-              type="button"
-              className="button-secondary mt-4"
-              onClick={() => setQuery("")}
+        <>
+          <div className="room-list-toolbar">
+            <div className="room-list-heading">
+              <MessagesSquare size={26} aria-hidden="true" />
+              <h2 id="rooms-heading">
+                {filter === "mine" ? "自分のルーム" : "ルーム一覧"}
+              </h2>
+              <span className="room-total" role="status">
+                {query.trim()
+                  ? `${visibleRooms.length} / ${list.length} 件`
+                  : `全 ${visibleRooms.length} 件`}
+              </span>
+            </div>
+            <div className="room-display-options">
+              <label className="room-sort" htmlFor="room-sort">
+                <span>並び替え</span>
+                <span className="sort-select">
+                  <select
+                    id="room-sort"
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value as Sort)}
+                  >
+                    <option value="newest">新着順</option>
+                    <option value="oldest">古い順</option>
+                    <option value="title">名前順</option>
+                  </select>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </span>
+              </label>
+              <div className="view-switch" role="group" aria-label="表示形式">
+                <button
+                  type="button"
+                  aria-label="グリッド表示"
+                  aria-pressed={view === "grid"}
+                  onClick={() => setView("grid")}
+                >
+                  <LayoutGrid size={21} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="リスト表示"
+                  aria-pressed={view === "list"}
+                  onClick={() => setView("list")}
+                >
+                  <List size={23} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+          {visibleRooms.length ? (
+            <div
+              className={`room-grid ${view === "list" ? "room-grid--list" : ""}`}
             >
-              検索条件をクリア
-            </button>
+              {visibleRooms.map((room) => (
+                <RoomCard
+                  key={room.id}
+                  room={room}
+                  canDelete={
+                    mounted &&
+                    !!myUserId &&
+                    String(myUserId) === String(room.user_id)
+                  }
+                  onDelete={() => setConfirmRoom(room)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="rooms-empty">
+              {query ? (
+                <SearchX size={36} aria-hidden="true" />
+              ) : (
+                <MessagesSquare size={36} aria-hidden="true" />
+              )}
+              <h3>
+                {query
+                  ? "ルームが見つかりませんでした"
+                  : filter === "mine"
+                    ? "作成したルームはまだありません"
+                    : "まだルームがありません"}
+              </h3>
+              <p>
+                {query
+                  ? "別のキーワードで検索してみてください。"
+                  : "「ルーム作成」から、最初の会話をはじめましょう。"}
+              </p>
+              {query && (
+                <button
+                  type="button"
+                  className="button-secondary mt-4"
+                  onClick={() => setQuery("")}
+                >
+                  検索条件をクリア
+                </button>
+              )}
+            </div>
           )}
-        </div>
+          <p className="feature-note">
+            <Info size={15} aria-hidden="true" />
+            カテゴリー・メッセージ件数は準備中です。カードのイラストは装飾です。
+          </p>
+        </>
       )}
-      <p className="feature-note">
-        <Info size={15} aria-hidden="true" />
-        人気順・保存・通知・カテゴリー・メッセージ件数は準備中です。カードのイラストは装飾です。
-      </p>
       <ConfirmPopup
         open={!!confirmRoom}
         title="ルームを削除しますか？"

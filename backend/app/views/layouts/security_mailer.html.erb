@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ツナガル</title>
+<style>
+@media screen and (max-width: 480px) {
+  .mail-body { padding: 24px 18px !important; }
+  .mail-body h1 { font-size: 19px !important; }
+  .login-info th, .login-info td { padding: 9px 8px !important; }
+}
+</style></head>
+<body style="margin:0;padding:24px 12px;background:#f3fbfd;color:#203547;font-family:Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif">
+<table role="presentation" style="width:100%;max-width:600px;margin:auto;border-collapse:separate;border:1px solid #d7e8ee;border-radius:20px;background:#ffffff"><tr><td class="mail-body" style="padding:32px;overflow-wrap:anywhere">
+<div style="font-size:25px;font-weight:bold;color:#143b53"><span style="color:#06b6d4">&#128279;</span> ツナガル</div>
+<p style="color:#0e7490;font-size:13px;margin:12px 0 28px">会話から、つながる。</p>
+<h1 style="font-size:22px;line-height:1.5;margin:0 0 20px"><%= @heading %></h1>
+<div style="font-size:15px;line-height:1.8"><%= yield %></div>
+<hr style="border:0;border-top:1px solid #e2edf2;margin:28px 0 18px">
+<p style="font-size:12px;color:#64748b">このメールはツナガルから自動送信されています。返信は受け付けていません。パスワードや認証リンクを第三者へ共有しないでください。</p>
+</td></tr></table>
+</body></html>

@@ -20,10 +20,6 @@ const LogoutTab = () => {
     setMsg(null);
 
     try {
-      await fetch("/api/bff/auth/logout", { method: "DELETE" }).catch(
-        () => null,
-      );
-
       // Cookie削除
       await signOut({ callbackUrl: "/" });
     } catch (err) {

@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Bookmark, House, Search, UserRound } from "lucide-react";
+import { House, Search, UserRound } from "lucide-react";
 import CreateRoomButton from "./CreateRoomButton";
+import SavedRoomsLink from "./SavedRoomsLink";
 
 type Props = { onLoginClick: () => void };
 
@@ -41,18 +42,7 @@ export default function BottomNavigation({ onLoginClick }: Props) {
         <span>検索</span>
       </Link>
       <CreateRoomButton variant="bottom" />
-      <button
-        type="button"
-        className="bottom-nav-item"
-        aria-label="保存（準備中）"
-        title="保存機能は準備中です"
-        disabled
-      >
-        <Bookmark size={25} aria-hidden="true" />
-        <span>
-          保存<span className="sr-only">（準備中）</span>
-        </span>
-      </button>
+      <SavedRoomsLink variant="bottom" />
       {status === "authenticated" ? (
         <Link
           href="/profile"

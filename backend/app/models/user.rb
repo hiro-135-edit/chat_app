@@ -9,6 +9,22 @@ class User < ApplicationRecord
   has_many :rooms, dependent: :destroy # 作成したルーム
   has_many :identities, dependent: :destroy # Auth関連のデータ
   has_many :messages, dependent: :destroy # 送信したメッセージ
+  has_many :bookmarks, dependent: :delete_all
+  has_many :room_visits, dependent: :delete_all
+  has_many :notifications, foreign_key: :recipient_id, inverse_of: :recipient, dependent: :delete_all
+  has_many :sent_notifications, class_name: 'Notification', foreign_key: :actor_id, inverse_of: :actor, dependent: :delete_all
+
+  has_many :login_events, dependent: :destroy
+  has_many :email_actions, dependent: :delete_all
+
+  def self.mailbox?(address)
+    address.is_a?(String) && address.bytesize <= 254 && address.match?(URI::MailTo::EMAIL_REGEXP) &&
+      !address.downcase.end_with?('@example.invalid')
+  end
+
+  def deliverable_email?
+    self.class.mailbox?(email)
+  end
 
   def jwt_subject
     id.to_s

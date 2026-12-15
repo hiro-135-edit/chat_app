@@ -1,0 +1,8 @@
+<p><%= @event.user.name %>様、アカウントへのログインが成功しました。</p>
+<table class="login-info" style="width:100%;border-collapse:collapse;background:#e6faff;color:#203547;border-radius:12px">
+<% { 'ログイン日時' => @event.occurred_at.in_time_zone('Asia/Tokyo').strftime('%Y年%m月%d日 %H:%M:%S（日本時間）'), 'IPアドレス' => @event.ip_address.presence || '取得できませんでした', 'ブラウザ' => @event.browser.presence || '不明', 'OS' => @event.operating_system.presence || '不明', 'デバイス' => @event.device.presence || '不明', 'ログイン方法' => @method }.each do |label, value| %>
+<tr><th scope="row" style="white-space:nowrap;padding:10px 14px;text-align:left;font-size:13px"><%= label %></th><td style="padding:10px 14px;font-size:13px;overflow-wrap:anywhere"><%= value %></td></tr>
+<% end %></table>
+<p style="font-size:12px;color:#64748b">ブラウザ・OS・デバイスは接続情報からの推定です。本人であることの証明には使用しません。</p>
+<p>心当たりがない場合は、設定からパスワードを変更してください。Google・Xをご利用の場合は、各サービスのログイン履歴・連携アプリ・パスワードも確認してください。</p>
+<p><a href="<%= @settings_url %>" style="display:inline-block;background:#06b6d4;color:white;padding:14px 24px;border-radius:10px;text-decoration:none;font-weight:bold">アカウント設定を開く</a></p>

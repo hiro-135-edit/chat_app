@@ -1,90 +1,77 @@
-# frozen_string_literal: true
-
-# app/controllers/api/users_controller.rb
 module Api
-  class UsersController < BffController
-    def update
-      Rails.logger.debug "[Users#update] params = #{params.inspect}"
-      user = User.find_by(id: params[:id])
-      unless user
-        Rails.logger.debug "[Users#update] user not found id=#{params[:id]}"
-        return render json: { error: 'not_found' }, status: :not_found
-      end
+  class UsersController < Auth::SecurityController
+    before_action :owner_authenticated?
 
-      if user.update(user_params)
-        Rails.logger.debug '[Users#update] update OK'
-        render json: {
-          id: user.id,
-          email: user.email,
-          name: user.name
-        }, status: :ok
-      else
-        Rails.logger.debug "[Users#update] validation error #{user.errors.full_messages}"
-        render json: { error: user.errors.full_messages }, status: :unprocessable_entity
+    def update
+      return render json: { error: 'forbidden' }, status: :forbidden unless params[:id].to_s == @user.id.to_s
+
+      @user.with_lock do
+        email = params.key?(:email) ? EmailAction.normalize(params[:email]) : @user.email
+        changing = email != EmailAction.normalize(@user.email)
+        if changing
+          next render json: { error: 'invalid_email_format' }, status: :unprocessable_entity unless User.mailbox?(email)
+          next unless reauthenticated? && mail_rate_allowed?("change:#{@user.id}")
+
+          request_email_change(email)
+        end
+        @user.update!(name: params[:name]) if params.key?(:name)
+        render json: @user.as_json(only: %i[id name email]).merge(email_confirmation_required: changing)
       end
+    rescue ActiveRecord::RecordInvalid
+      render json: { error: 'validation_error' }, status: :unprocessable_entity
     end
 
     def update_password
-      user = User.find_by(id: params[:user_id])
+      @user.with_lock do
+        next unless reauthenticated?
+        next render json: { error: 'validation_error' }, status: :unprocessable_entity unless valid_replacement?
+        next unless mail_rate_allowed?("password:#{@user.id}")
 
-      if user.nil?
-        render json: { error: 'user_not_found' }, status: :not_found
-        return
-      end
-
-      unless user.valid_password?(params[:current_password])
-        render json: { error: 'current_password_is_invalid' }, status: :unauthorized
-        return
-      end
-
-      if user.update_with_password(
-        current_password: params[:current_password],
-        password: params[:password],
-        password_confirmation: params[:password_confirmation]
-      )
-        render json: { message: 'password_updated' }, status: :ok
-      else
-        render json: { error: user.errors.full_messages.join(', ') }, status: :unprocessable_entity
+        # Deviseで検証したハッシュだけを仮保存します。本人が承認するまでusersは更新しません。
+        EmailAction.issue!(purpose: 'password_change', scope: "password:#{@user.id}", ttl: 30.minutes,
+                           attributes: { user_id: @user.id, email: @user.email, original_email: @user.email,
+                                         name: @user.name, encrypted_password: @user.encrypted_password })
+        accepted
       end
     end
 
+    # 古いAPIや直接呼び出しからメール確認を迂回して削除できないようにします。
     def destroy
-      user = current_user
-
-      if user.nil?
-        user_id = request.headers['X-User-Id'].to_s
-        return render json: { error: 'user_id_missing' }, status: :bad_request if user_id.blank?
-
-        user = User.find_by(id: user_id)
-      end
-
-      if user.nil?
-        render json: { error: 'user_not_found' }, status: :not_found
-        return
-      end
-
-      current_password = params[:current_password].to_s
-
-      if current_password.blank?
-        render json: { error: 'missing_current_password' }, status: :bad_request
-        return
-      end
-
-      unless user.valid_password?(current_password)
-        render json: { error: 'current_password_is_invalid' }, status: :unauthorized
-        return
-      end
-
-      user.destroy!
-      reset_session
-
-      render json: { message: 'account_deleted' }, status: :ok
+      render json: { error: 'email_confirmation_required' }, status: :conflict
     end
 
     private
 
-    def user_params
-      params.permit(:name, :email) # ← これが user_params
+    def reauthenticated?
+      return false unless rate_allowed?(SecurityRateLimit.allow?("reauth:#{@user.id}", limit: 10, period: 900))
+
+      current = params[:current_password]
+      unless current.is_a?(String) && current.present? && @user.valid_password?(current)
+        render json: { error: 'current_password_is_invalid' }, status: :unauthorized
+        return false
+      end
+      return true if @user.deliverable_email?
+
+      render json: { error: 'registered_email_unavailable' }, status: :unprocessable_entity
+      false
+    end
+
+    def valid_replacement?
+      password = params[:password]
+      return false unless password.is_a?(String) && password.present? && password.bytesize <= 72
+      return false unless password == params[:password_confirmation] && password != params[:current_password]
+
+      @user.assign_attributes(password: password, password_confirmation: params[:password_confirmation])
+      @user.valid?
+    end
+
+    def request_email_change(email)
+      if User.where('lower(email) = ?', email).exists?
+        # 登録済みかどうかは応答に含めず、前の申請を残さないようにします。
+        @user.email_actions.where(purpose: EmailAction::ADDRESS_CHANGES, used_at: nil).each(&:consume!)
+      else
+        EmailAction.issue_address_change!(@user, email, purpose: 'email_change_approval')
+      end
     end
   end
 end

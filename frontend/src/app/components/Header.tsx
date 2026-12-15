@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Bookmark } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import UserAvatar from "./UserAvatar";
 import Sidebar from "./Sidebar";
 import BottomNavigation from "./BottomNavigation";
+import NotificationLink from "./NotificationLink";
+import SavedRoomsLink from "./SavedRoomsLink";
 
 export default function Header({ onLoginClick }: { onLoginClick: () => void }) {
   const pathname = usePathname();
@@ -34,24 +35,8 @@ export default function Header({ onLoginClick }: { onLoginClick: () => void }) {
           <BrandLogo />
         </Link>
         <div className="toolbar-actions">
-          <button
-            type="button"
-            className="icon-button toolbar-extra"
-            aria-label="保存済み（準備中）"
-            title="保存機能は準備中です"
-            disabled
-          >
-            <Bookmark size={23} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="通知（準備中）"
-            title="通知機能は準備中です"
-            disabled
-          >
-            <Bell size={23} aria-hidden="true" />
-          </button>
+          <SavedRoomsLink variant="toolbar" />
+          <NotificationLink active={pathname === "/notifications"} />
           {status === "authenticated" ? (
             <Link
               href="/profile"

@@ -1,0 +1,10 @@
+<%= @action.name.presence || 'ご利用者' %>様
+<%= @description %>
+
+<%= @button %>：
+<%= @url %>
+
+有効期限：発行から<%= @minutes %>分
+期限：<%= @action.expires_at.in_time_zone('Asia/Tokyo').strftime('%Y年%m月%d日 %H:%M（日本時間）') %>
+<% if @action.provider.present? %>確認後は<%= @action.provider == 'google' ? 'Google' : 'X' %>でログインしてください。<% end %>
+心当たりがない場合はリンクを開かず、このメールを破棄してください。

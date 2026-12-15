@@ -1,81 +1,48 @@
-# frozen_string_literal: true
-
 module Api
   module Auth
-    class RegistrationsController < ApplicationController
-      protect_from_forgery with: :null_session
-
+    class RegistrationsController < SecurityController
       def create
-        email = params[:email] || params.dig(:registration, :email)
+        # 必須項目の検証
+        %i[name email password].each do |field|
+          value = params[field]
 
-        if email.blank?
-          render json: { error: 'missing_email' }, status: :unprocessable_entity
-          return
+          unless value.is_a?(String) && value.present?
+            return render json: { error: "missing_#{field}" },
+                          status: :unprocessable_entity
+          end
         end
 
-        if params[:name].blank?
-          render json: { error: 'missing_name' }, status: :unprocessable_entity
-          return
-        end
+        # リクエスト回数制限
+        return unless rate_allowed?(
+          SecurityRateLimit.allow?('signup:global', limit: 20, period: 60)
+        )
 
-        if params[:password].blank?
-          render json: { error: 'missing_password' }, status: :unprocessable_entity
-          return
-        end
+        # メールアドレスの正規化
+        email = EmailAction.normalize(params[:email])
 
-        if User.exists?(email:)
-          render json: { error: 'email_duplication' }, status: :conflict
-          return
-        end
-
-        user = User.new(
+        # 仮登録情報の生成
+        registration = EmailRegistration.new(
           name: params[:name],
           email: email,
           password: params[:password]
         )
 
-        if user.save
-          render json: {
-            id: user.id,
-            email: user.email,
-            name: user.name
-          }, status: :ok
-        else
-          render json: {
+        # 登録情報の検証
+        errors = registration.validation_errors
+
+        if errors.any?
+          return render json: {
             error: 'validation_error',
-            error_codes: build_error_codes(user)
+            error_codes: errors
           }, status: :unprocessable_entity
         end
-      end
 
-      private
+        # メール送信回数制限
+        return unless mail_rate_allowed?(email)
 
-      def build_error_codes(user)
-        codes = user.errors.details.flat_map do |field, details|
-          details.map do |detail|
-            case [field, detail[:error]]
-            when %i[name blank]
-              'missing_name'
-            when %i[email blank]
-              'missing_email'
-            when %i[email taken]
-              'email_duplication'
-            when %i[email invalid]
-              'invalid_email_format'
-            when %i[password blank]
-              'missing_password'
-            when %i[password too_short]
-              'password_too_short'
-            when %i[password complexity_invalid]
-              'password_complexity_invalid'
-            end
-          end
-        end.uniq
-
-        # 複数条件を最優先
-        return ['password_invalid_multiple'] if codes.include?('password_too_short') && codes.include?('password_complexity_invalid')
-
-        codes
+        # 仮登録・メール送信依頼
+        registration.request
+        accepted
       end
     end
   end

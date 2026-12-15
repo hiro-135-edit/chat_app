@@ -1,0 +1,13 @@
+<%= @event.user.name %>様、アカウントへのログインが成功しました。
+
+ログイン日時：<%= @event.occurred_at.in_time_zone('Asia/Tokyo').strftime('%Y年%m月%d日 %H:%M:%S（日本時間）') %>
+IPアドレス：<%= @event.ip_address.presence || '取得できませんでした' %>
+ブラウザ：<%= @event.browser.presence || '不明' %>
+OS：<%= @event.operating_system.presence || '不明' %>
+デバイス：<%= @event.device.presence || '不明' %>
+ログイン方法：<%= @method %>
+
+ブラウザ・OS・デバイスは接続情報からの推定です。
+心当たりがない場合は設定からパスワードを変更してください。
+Google・Xの場合は、各サービスのログイン履歴・連携アプリ・パスワードも確認してください。
+設定：<%= @settings_url %>

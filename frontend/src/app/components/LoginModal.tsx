@@ -11,6 +11,8 @@ import {
   Group,
   Divider,
 } from "@mantine/core";
+import { requestEmailAction } from "@/lib/auth/emailMessages";
+import ThemeToggle from "./ThemeToggle";
 import { signIn } from "next-auth/react";
 import { errorMessages } from "@/lib/auth/errorMessages";
 
@@ -30,53 +32,88 @@ const LoginModal = ({ opened, onClose }: Props) => {
 
   const loginEmail = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMsg(null);
-
-    const res = await signIn("credentials", {
-      email: emailL,
-      password: passL,
-      mode: "login",
-      redirect: false,
-    });
-
-    if (res?.error) {
-      setMsg({ type: "error", text: errorMessages(res.error) });
-    } else {
-      setMsg(null);
-      onClose();
+    try {
+      const res = await signIn("credentials", {
+        email: emailL,
+        password: passL,
+        mode: "login",
+        redirect: false,
+      });
+      if (res?.error || !res?.ok) {
+        setMsg({ type: "error", text: errorMessages(res?.error ?? undefined) });
+      } else {
+        setPassL("");
+        onClose();
+      }
+    } catch {
+      setMsg({
+        type: "error",
+        text: "通信エラーが発生しました。時間をおいてお試しください。",
+      });
+    } finally {
+      setBusy(false);
     }
-
-    setBusy(false);
   };
 
   const signupEmail = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMsg(null);
-
-    const res = await signIn("credentials", {
-      email: emailS,
-      password: passS,
-      name: nameS,
-      mode: "register",
-      redirect: false,
-    });
-
-    if (res?.error === "REGISTER_OK") {
-      setMsg({ type: "success", text: errorMessages(res.error) });
-
+    try {
+      const response = await fetch("/api/bff/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nameS, email: emailS, password: passS }),
+      });
+      
+      // catch() の内部では、Promiseの状態を判定して、失敗した場合だけ引数の関数を実行するというロジックが組まれています。
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setMsg({
+          type: "error",
+          text: errorMessages(data?.error_codes?.[0] || data?.error),
+        });
+        return;
+      }
+      setMsg({
+        type: "success",
+        text: "登録可能なメールアドレスの場合、確認メールを送信します。30分以内にリンクを開いてください。",
+      });
       setEmailL(emailS);
+      setPassS("");
       setPassL("");
+    } catch {
+      setMsg({
+        type: "error",
+        text: "通信エラーが発生しました。時間をおいてお試しください。",
+      });
+    } finally {
       setBusy(false);
-      return;
     }
+  };
 
-    if (res?.error) {
-      setMsg({ type: "error", text: errorMessages(res.error) });
+  const resend = async (email: string) => {
+    if (busy || !email.trim()) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await requestEmailAction("resend", { email });
+      setMsg({
+        type: "success",
+        text: "再送可能な仮登録がある場合、認証メールを送信します。24時間以上経過した場合は新規登録からやり直してください。",
+      });
+    } catch (err) {
+      setMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "送信できませんでした。",
+      });
+    } finally {
+      setBusy(false);
     }
-
-    setBusy(false);
   };
 
   return (
@@ -167,6 +204,14 @@ const LoginModal = ({ opened, onClose }: Props) => {
                     </Button>
                   </Stack>
                 </form>
+                <Button
+                  variant="subtle"
+                  className="mt-3 !w-full"
+                  disabled={busy || !emailL.trim()}
+                  onClick={() => void resend(emailL)}
+                >
+                  認証メールを再送
+                </Button>
               </Tabs.Panel>
 
               <Tabs.Panel value="signup" pt="sm">
@@ -215,14 +260,26 @@ const LoginModal = ({ opened, onClose }: Props) => {
                     </Button>
                   </Stack>
                 </form>
+                <Button
+                  variant="subtle"
+                  className="mt-3 !w-full"
+                  disabled={busy || !emailS.trim()}
+                  onClick={() => void resend(emailS)}
+                >
+                  認証メールを再送
+                </Button>
               </Tabs.Panel>
             </Tabs>
 
             {msg && (
-              <p className="mt-2 font-semibold text-red-500 whitespace-pre-line">
+              <p
+                role={msg.type === "error" ? "alert" : "status"}
+                className={`mt-2 text-sm font-semibold whitespace-pre-line ${msg.type === "error" ? "text-red-500" : "text-cyan-600"}`}
+              >
                 {msg.text}
               </p>
             )}
+            <ThemeToggle />
           </Stack>
         </Modal.Body>
       </Modal.Content>

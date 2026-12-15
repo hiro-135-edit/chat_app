@@ -58,3 +58,17 @@ crash.*.log
 **/certs/*.key
 **/certs/key.pem
 **/certs/cert.pem
+
+# macOS
+.DS_Store
+
+# Test coverage
+coverage/
+
+# Local configuration
+docker-compose.override.yml
+
+# Environment variables
+.env
+.env.*
+!.env.example

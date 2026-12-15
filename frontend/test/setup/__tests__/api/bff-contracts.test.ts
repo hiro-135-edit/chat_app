@@ -223,29 +223,24 @@ describe("BFF request and response contracts", () => {
     await expect(response.json()).resolves.toEqual({ error: "rails_error" });
   });
 
-  // 確認トークンに + や & が含まれても、URL用の変換を保ったままRailsへ送ることを確認します。
-  it("forwards an encoded confirmation token", async () => {
-    fetchMock.mockResolvedValue(Response.json({ ok: true }));
-    await confirm.GET(request("confirm?token=a%2Bb%26c"));
-    expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/confirm?token=a%2Bb%26c", {
-      cache: "no-store", headers: { "X-BFF-Token": "test-token" },
-    });
+  // GETで認証トークンを消費する旧経路は閉鎖し、Railsにも転送しません。
+  it("rejects legacy GET confirmation without forwarding the token", async () => {
+    expect((await confirm.GET()).status).toBe(410);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // パスワード変更の応答がJSONでない時、ステータスに応じた成功・失敗文を補うことを確認します。
-  it.each([200, 422])("retains password-specific empty-body handling (%i)", async (status) => {
+  // 不正な応答でパスワード変更済みと表示しないことを確認します。
+  it.each([202, 422])("rejects malformed password-change responses (%i)", async (status) => {
     fetchMock.mockResolvedValue(new Response("not json", { status }));
     const response = await password.PATCH(request("auth/password", "PATCH", {
       current_password: "old", password: "new", password_confirmation: "new", user_id: "999",
     }));
-    expect(response.status).toBe(status);
-    await expect(response.json()).resolves.toEqual(status === 200
-      ? { message: "password_updated" }
-      : { error: "password_update_failed" });
-    expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/user/password", {
-      method: "PATCH", cache: "no-store",
-      headers: { "Content-Type": "application/json", "X-BFF-Token": "test-token" },
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ error: "backend_unavailable" });
+    expect(fetchMock).toHaveBeenCalledWith("http://rails.test/api/user/password", expect.objectContaining({
+      method: "PATCH", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-BFF-Token": "test-token", "X-User-Id": "10" },
       body: JSON.stringify({ user_id: "10", current_password: "old", password: "new", password_confirmation: "new" }),
-    });
+    }));
   });
 });

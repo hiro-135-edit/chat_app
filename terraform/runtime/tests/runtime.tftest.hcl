@@ -1,4 +1,6 @@
+# AWSの代わりに疑似データを返すため、このテストでは実際のクラウド資源を作成・削除しません。
 mock_provider "aws" {
+  # ALB（通信を振り分ける装置）の作成結果として使う、識別子やDNS名を固定します。
   mock_resource "aws_lb" {
     defaults = {
       arn      = "arn:aws:elasticloadbalancing:ap-northeast-1:204681964164:loadbalancer/app/ecs-alb/0000000000000000"
@@ -9,6 +11,7 @@ mock_provider "aws" {
 }
 
 variables {
+  # 各テストで共有する疑似構成です。後のrun内では enabled だけを切り替えます。
   config = {
     aws_account_id    = "204681964164"
     vpc_id            = "vpc-00000000000000001"
@@ -21,6 +24,7 @@ variables {
   }
 }
 
+# 停止状態の変更計画を作り、ALBとAPI用DNSレコードが0件になることを確認します。
 run "closed_has_no_billable_runtime" {
   command = plan
   variables { enabled = false }
@@ -30,6 +34,7 @@ run "closed_has_no_billable_runtime" {
   }
 }
 
+# 稼働状態の変更計画では、ALB・HTTPの受付・HTTPSの受付・DNSレコードが各1件になることを確認します。
 run "open_has_alb_and_listeners" {
   command = plan
   variables { enabled = true }
@@ -41,11 +46,13 @@ run "open_has_alb_and_listeners" {
 
 # This apply is entirely simulated by mock_provider; it never calls AWS.
 # Keep mock state between these runs to exercise the open -> closed transition.
+# 疑似環境へ稼働状態を適用し、その状態を次の停止計画に引き継ぎます。
 run "simulate_open_state" {
   command = apply
   variables { enabled = true }
 }
 
+# 稼働後に停止へ戻した場合も、ALB・2つの受付・DNSレコードがすべて0件になることを確認します。
 run "closing_removes_previously_created_runtime" {
   command = plan
   variables { enabled = false }

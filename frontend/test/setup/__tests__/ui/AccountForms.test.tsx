@@ -73,28 +73,34 @@ describe('login and registration', () => {
         await userEvent.click(screen.getByRole('button', { name: provider === 'google' ? 'Googleでログイン' : 'Xでログイン' }));
         expect(signIn).toHaveBeenCalledWith(provider, { callbackUrl: '/' });
     });
-    // 登録成功・メール重複・エラーなしの応答ごとに表示を確認し、成功後は入力メールをログイン欄へ引き継ぎます。
-    it.each([
-        ['REGISTER_OK', '確認メールを送信しました。メール内リンクを開いてからログインしてください。'],
-        ['email_duplication', 'このメールアドレスは既に登録されています。'],
-        [undefined, null],
-    ])('handles registration result %s and preserves the submitted identity', async (error, text) => {
-        (signIn as jest.Mock).mockResolvedValue({ error });
+    // 仮登録の受付後もログインせず、パスワードを消して確認メールを案内します。
+    it.each(['accepted', 'validation', 'offline'])('handles pending registration %s without signing in', async (result) => {
+        if (result === 'offline') fetchMock.mockRejectedValue(new Error('offline'));
+        else fetchMock.mockResolvedValue(jsonResponse(result === 'validation' ? { error_codes: ['password_too_short'] } : { message: 'verification_email_requested' }, result === 'validation' ? 422 : 202));
         renderUI(<LoginModal opened onClose={jest.fn()}/>);
         await userEvent.click(screen.getByRole('tab', { name: '新規登録' }));
         const panel = screen.getByRole('tabpanel', { name: '新規登録' });
-        for (const [label, value] of [['名前', 'Alice'], ['メール', 'alice@example.com'], ['パスワード', 'Password123']]) {
+        for (const [label, value] of [['名前', 'Alice'], ['メール', 'alice@example.test'], ['パスワード', 'Password123']]) {
             fireEvent.change(within(panel).getByLabelText(label, { exact: false }), { target: { value } });
         }
         submit('登録');
         await waitFor(() => expect(screen.getByRole('button', { name: '登録' })).toBeEnabled());
-        expect(signIn).toHaveBeenCalledWith('credentials', { name: 'Alice', email: 'alice@example.com', password: 'Password123', mode: 'register', redirect: false });
-        if (text)
-            expect(screen.getByText(text)).toBeInTheDocument();
-        if (error === 'REGISTER_OK') {
-            await userEvent.click(screen.getByRole('tab', { name: 'メールでログイン' }));
-            expect(within(screen.getByRole('tabpanel', { name: 'メールでログイン' })).getByLabelText('メール', { exact: false })).toHaveValue('alice@example.com');
-        }
+        expect(signIn).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledWith('/api/bff/auth/signup', expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Alice', email: 'alice@example.test', password: 'Password123' }) }));
+        if (result === 'accepted') {
+            expect(screen.getByRole('status')).toHaveTextContent('30分以内');
+            expect(within(panel).getByLabelText('パスワード', { exact: false })).toHaveValue('');
+        } else expect(screen.getByRole('alert')).toBeInTheDocument();
+    });
+    it('resends only for a supplied address and explains rate limiting', async () => {
+        renderUI(<LoginModal opened onClose={jest.fn()}/>);
+        const panel = screen.getByRole('tabpanel', { name: 'メールでログイン' });
+        fireEvent.change(within(panel).getByLabelText('メール', { exact: false }), { target: { value: 'pending@example.test' } });
+        fetchMock.mockResolvedValueOnce(jsonResponse({}, 202)).mockResolvedValueOnce(jsonResponse({ error: 'rate_limited' }, 429));
+        await userEvent.click(within(panel).getByRole('button', { name: /再送/ }));
+        expect(await screen.findByRole('status')).toHaveTextContent('再送可能');
+        await userEvent.click(within(panel).getByRole('button', { name: /再送/ }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('上限');
     });
     // 必須入力が空の状態でボタンを押しても、認証関数を呼び出さないことを確認します。
     it('uses browser-required/email validation before invoking signIn', async () => {
@@ -105,6 +111,31 @@ describe('login and registration', () => {
 });
 describe('profile', () => {
     const renderProfile = (email = 'alice@example.com') => renderUI(<ProfileForm initialName="Alice" initialEmail={email} userId="1"/>);
+    it('shows the original address until the replacement has been verified', async () => {
+        fetchMock.mockResolvedValue(jsonResponse({name: 'Alice', email: 'alice@example.com', email_confirmation_required: true}));
+        renderProfile();
+        change('メールアドレス', 'pending@example.test');
+        expect(screen.getByRole('button', { name: '承認メールを送信' })).toBeDisabled();
+        submit('承認メールを送信');
+        expect(fetchMock).not.toHaveBeenCalled();
+        change('現在のパスワード', 'Old12345');
+        submit('承認メールを送信');
+        expect(await screen.findByRole('status')).toHaveTextContent('現在のメールアドレスに承認メール');
+        expect(screen.queryByLabelText('現在のパスワード')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('メールアドレス')).toHaveValue('alice@example.com');
+        expect(update).toHaveBeenCalledWith();
+    });
+    it('does not ask for or submit a password when only the name changes', async () => {
+        renderProfile();
+        change('ユーザー名', 'Bob');
+        change('メールアドレス', 'bob@example.com');
+        change('現在のパスワード', 'Old12345');
+        change('メールアドレス', 'ALICE@example.com');
+        expect(screen.queryByLabelText('現在のパスワード')).not.toBeInTheDocument();
+        submit('更新');
+        await waitFor(() => expect(update).toHaveBeenCalled());
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({name: 'Bob'});
+    });
     // 外部ログインで作られた仮のメールアドレスに対して、案内が表示されることを確認します。
     it.each(['oauth-google-123@example.invalid', ' OAUTH-X-123@example.invalid '])('warns about placeholder address %s', (email) => {
         renderProfile(email);
@@ -117,13 +148,14 @@ describe('profile', () => {
         renderProfile();
         change('ユーザー名', 'Bob');
         change('メールアドレス', 'bob@example.com');
-        submit('更新');
+        change('現在のパスワード', 'Old12345');
+        submit('承認メールを送信');
         submit('更新中...');
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(update).not.toHaveBeenCalled();
         await act(async () => pending.resolve(jsonResponse({})));
-        expect(update).toHaveBeenCalledWith({ name: 'Bob', email: 'bob@example.com' });
-        expect(fetchMock).toHaveBeenCalledWith('/api/bff/profile', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: 'Bob', email: 'bob@example.com' }) }));
+        expect(update).toHaveBeenCalledWith();
+        expect(fetchMock).toHaveBeenCalledWith('/api/bff/profile', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: 'Bob', email: 'bob@example.com', current_password: 'Old12345' }) }));
         expect(toast.success).toHaveBeenCalled();
     });
     // 入力エラー・不正な応答・通信失敗・ログイン情報の更新失敗でも、入力を残して再試行できることを確認します。
@@ -163,23 +195,24 @@ describe('password decision table', () => {
     ])('rejects invalid combination (%s, %s, %s) before transport', (a, b, c, error) => {
         renderUI(<AuthPassword />);
         fill(a, b, c);
-        submit('パスワードを変更');
+        submit('確認メールを送信');
         expect(fetchMock).not.toHaveBeenCalled();
         expect(toast.error).toHaveBeenCalledWith(error);
     });
-    // 送信中の再送信を防ぎ、変更成功後は3つのパスワード欄をすべて空にします。
+    // 送信中の再送信を防ぎ、申請受付後は3つのパスワード欄をすべて空にします。
     it('prevents duplicate requests then clears all secrets after success', async () => {
         const pending = deferred<Response>();
         fetchMock.mockReturnValue(pending.promise);
         renderUI(<AuthPassword />);
         fill('Old12345', 'Next1234', 'Next1234');
-        submit('パスワードを変更');
+        submit('確認メールを送信');
         fireEvent.submit(screen.getByLabelText('現在のパスワード').closest('form')!);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        await act(async () => pending.resolve(jsonResponse({ message: 'password_updated' })));
+        await act(async () => pending.resolve(jsonResponse({ message: 'verification_email_requested' }, 202)));
         for (const label of ['現在のパスワード', '新しいパスワード', '新しいパスワード（確認）'])
             expect(screen.getByLabelText(label)).toHaveValue('');
-        expect(toast.success).toHaveBeenCalledWith('パスワードを変更しました');
+        expect(toast.success).toHaveBeenCalledWith('確認メールの送信を受け付けました');
+        expect(screen.getByRole('status')).toHaveTextContent('30分以内');
     });
     // 認証エラー・JSON解析失敗・通信失敗の後も、入力を残して変更操作を再試行できることを確認します。
     it.each(['rejected', 'invalid-json', 'offline'])('keeps the form available after %s', async (kind) => {
@@ -191,61 +224,38 @@ describe('password decision table', () => {
             fetchMock.mockRejectedValue(new Error('offline'));
         renderUI(<AuthPassword />);
         fill('Old12345', 'Next1234', 'Next1234');
-        submit('パスワードを変更');
+        submit('確認メールを送信');
         await waitFor(() => expect(toast.error).toHaveBeenCalled());
         expect(screen.getByLabelText('現在のパスワード')).toHaveValue('Old12345');
-        expect(screen.getByRole('button', { name: 'パスワードを変更' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: '確認メールを送信' })).toBeEnabled();
     });
 });
 describe('account deletion and logout', () => {
     const renderDelete = (close = jest.fn()) => renderUI(<DeleteAccountModal opened onClose={close}/>);
-    const password = (value: string) => fireEvent.change(screen.getByLabelText(/現在のパスワード/), { target: { value } });
-    // 削除確認のパスワードが空白だけなら、APIを呼ばずエラーを表示します。
-    it('does not delete for a whitespace-only password', () => {
-        renderDelete();
-        password(' ');
-        submit('アカウントを削除');
-        expect(fetchMock).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalled();
-    });
-    // 削除完了までは重複送信を防ぎ、削除成功後は旧ログアウトAPIが失敗しても認証セッションを終了します。
-    it('deletes first, blocks repeat submission and signs out even if the legacy logout endpoint fails', async () => {
-        const pending = deferred<Response>();
-        fetchMock.mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('logout unavailable'));
-        renderDelete();
-        password('Password123');
-        submit('アカウントを削除');
-        fireEvent.submit(screen.getByLabelText(/現在のパスワード/).closest('form')!);
+    // この画面は確認メールの送信だけを行い、削除やログアウトはまだ実行しません。
+    it('queues confirmation once and preserves the session', async () => {
+        const pending = deferred<Response>(); fetchMock.mockReturnValue(pending.promise);
+        renderDelete(); submit('削除確認メールを送信'); submit('削除確認メールを送信');
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(signOut).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'キャンセル' })).toBeDisabled();
-        await act(async () => pending.resolve(jsonResponse({ message: 'account_deleted' })));
-        expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/' });
-        expect(fetchMock.mock.calls[0]).toEqual(['/api/bff/user', expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ current_password: 'Password123' }) })]);
+        await act(async () => pending.resolve(jsonResponse({}, 202)));
+        expect(screen.getByRole('status')).toHaveTextContent('メールをご確認');
+        expect(signOut).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledWith('/api/bff/auth/email/deletion/request', expect.objectContaining({ method: 'POST', body: '{}' }));
     });
-    // アカウント削除が失敗した場合はログアウトせず、キャンセルなどの操作を再び有効にします。
-    it.each(['wrong-password', 'invalid-json', 'offline'])('preserves the account session after %s', async (kind) => {
-        if (kind === 'wrong-password')
-            fetchMock.mockResolvedValue(jsonResponse({ error: 'current_password_is_invalid' }, 401));
-        if (kind === 'invalid-json')
-            fetchMock.mockResolvedValue({ ok: false, json: async () => { throw new SyntaxError(); } });
-        if (kind === 'offline')
-            fetchMock.mockRejectedValue(new Error('offline'));
-        renderDelete();
-        password('wrong');
-        submit('アカウントを削除');
-        await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    it.each(['rejected', 'invalid-json', 'offline'])('preserves the account session after %s', async (kind) => {
+        if (kind === 'rejected') fetchMock.mockResolvedValue(jsonResponse({ error: 'verified_email_required' }, 422));
+        if (kind === 'invalid-json') fetchMock.mockResolvedValue({ ok: false, json: async () => { throw new SyntaxError(); } });
+        if (kind === 'offline') fetchMock.mockRejectedValue(new Error('offline'));
+        renderDelete(); submit('削除確認メールを送信');
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
         expect(signOut).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'キャンセル' })).toBeEnabled();
     });
-    // 削除をキャンセルしたら閉じる処理を呼び、入力したパスワードも消します。
-    it('clears the password when cancelled', async () => {
-        const close = jest.fn();
-        renderDelete(close);
-        password('Password123');
+    it('closes without a destructive request when cancelled', async () => {
+        const close = jest.fn(); renderDelete(close);
         await userEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
-        expect(close).toHaveBeenCalled();
-        expect(screen.getByLabelText(/現在のパスワード/)).toHaveValue('');
+        expect(close).toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled();
     });
     // Rails側のログアウト通信が失敗しても、NextAuthのログアウト処理を呼ぶことを確認します。
     it('allows logout despite the absent Rails logout proxy', async () => {

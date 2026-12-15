@@ -8,9 +8,7 @@ import { useSession } from "next-auth/react";
 import { Tooltip } from "@mantine/core";
 import {
   ArrowRight,
-  Bell,
-  Bookmark,
-  Flame,
+  History,
   House,
   LogIn,
   MessagesSquare,
@@ -18,6 +16,9 @@ import {
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import UserAvatar from "./UserAvatar";
+import NotificationLink from "./NotificationLink";
+import SavedRoomsLink from "./SavedRoomsLink";
+import ThemeToggle from "./ThemeToggle";
 
 function SidebarHint({
   label,
@@ -90,24 +91,23 @@ export default function Sidebar({
             <span className="sidebar-label">ルーム</span>
           </Link>
         </SidebarHint>
-        {[
-          { label: "人気", icon: Flame },
-          { label: "保存済み", icon: Bookmark },
-          { label: "通知", icon: Bell },
-        ].map(({ label, icon: Icon }) => (
-          <SidebarHint key={label} label={`${label}（準備中）`}>
-            <button
-              type="button"
-              disabled
-              className="sidebar-link"
-              aria-label={`${label}（準備中）`}
-            >
-              <Icon aria-hidden="true" />
-              <span className="sidebar-label">{label}</span>
-              <span className="coming-soon">準備中</span>
-            </button>
-          </SidebarHint>
-        ))}
+        <SidebarHint label="閲覧履歴">
+          <Link
+            href="/history"
+            aria-label="閲覧履歴"
+            className={`sidebar-link ${pathname === "/history" ? "is-active" : ""}`}
+            aria-current={pathname === "/history" ? "page" : undefined}
+          >
+            <History aria-hidden="true" />
+            <span className="sidebar-label">閲覧履歴</span>
+          </Link>
+        </SidebarHint>
+        <SidebarHint label="保存済み">
+          <SavedRoomsLink variant="sidebar" />
+        </SidebarHint>
+        <SidebarHint label="通知">
+          <NotificationLink sidebar active={pathname === "/notifications"} />
+        </SidebarHint>
         <SidebarHint
           label={authenticated ? "設定" : "設定（ログインが必要です）"}
         >
@@ -133,6 +133,9 @@ export default function Sidebar({
               <span className="sidebar-label">設定</span>
             </button>
           )}
+        </SidebarHint>
+        <SidebarHint label="テーマ切り替え">
+          <ThemeToggle sidebar />
         </SidebarHint>
       </nav>
       {!authenticated && (

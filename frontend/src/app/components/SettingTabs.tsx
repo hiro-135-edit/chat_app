@@ -5,6 +5,7 @@ import { LogOut, ShieldCheck, UserRound } from "lucide-react";
 import ProfileForm from "./ProfileForm";
 import AuthPassword from "./AuthPassword";
 import DeleteTab from "./DeleteTab";
+import ThemeToggle from "./ThemeToggle";
 
 type Props = { initialName: string; initialEmail: string; userId: string };
 const tabs = [
@@ -39,6 +40,9 @@ export default function SettingTabs({
             </button>
           ))}
         </nav>
+        <div className="mt-6">
+          <ThemeToggle />
+        </div>
       </aside>
       <section className="settings-body">
         <h1 className="mb-7 text-xl font-bold text-slate-800">

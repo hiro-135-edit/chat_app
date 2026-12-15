@@ -3,6 +3,7 @@ import type { RoomDetail } from "@/types/room";
 import RoomChat from "../../components/RoomChat";
 import { notFound } from "next/navigation";
 import { fetchBackend } from "@/lib/bff/backend";
+import RoomVisitRecorder from "../../components/RoomVisitRecorder";
 
 // Next15以降ではparamsをPromise(awaitにしないといけない模様)
 type Props = {
@@ -37,6 +38,7 @@ const RoomPage = async ({ params }: Props) => {
 
   return (
     <main id="main-content" className="chat-page">
+      <RoomVisitRecorder roomId={room.id} />
       <div className="h-full min-w-0" suppressHydrationWarning >
         <RoomChat roomId={room.id} roomTitle={room.title} roomTime={room.created_at_text} userName={room.user.name}/>
       </div>

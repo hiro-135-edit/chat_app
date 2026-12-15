@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  Bookmark,
   CalendarDays,
   ChevronRight,
   MessageCircle,
@@ -9,6 +8,7 @@ import {
 } from "lucide-react";
 import type { Room } from "@/types/room";
 import RoomMenuButton from "./RoomMenuButton";
+import BookmarkButton from "./BookmarkButton";
 
 const decorations = [
   { image: "mountain", className: "room-art--0" },
@@ -84,15 +84,7 @@ export default function RoomCard({ room, canDelete, onDelete }: Props) {
           <MessageCircle size={17} aria-hidden="true" />
           <span aria-hidden="true">—</span>
         </span>
-        <button
-          type="button"
-          disabled
-          className="card-save"
-          aria-label="ルームを保存（準備中）"
-          title="保存機能は準備中です"
-        >
-          <Bookmark size={19} aria-hidden="true" />
-        </button>
+        <BookmarkButton roomId={room.id} />
         {canDelete && <RoomMenuButton onClick={onDelete} />}
       </div>
     </article>

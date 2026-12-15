@@ -112,8 +112,8 @@ describe("header navigation and room creation", () => {
         paths[label],
       );
       expect(
-        nav.getByRole("button", { name: "保存（準備中）" }),
-      ).toBeDisabled();
+        nav.getByRole("link", { name: "保存" }),
+      ).toHaveAttribute("href", "/saved");
     },
   );
   it("opens the shared create dialog from the central mobile button", async () => {

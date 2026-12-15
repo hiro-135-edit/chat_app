@@ -140,10 +140,11 @@ describe("room discovery", () => {
     useSessionMock.mockReturnValue({ data: null, status: "unauthenticated" });
     renderWithProviders(<RoomsList rooms={rooms} />);
     expect(screen.getByRole("button", { name: "自分のルーム" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /人気/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "閲覧履歴" })).toBeEnabled();
+    expect(screen.queryByText("人気")).not.toBeInTheDocument();
     screen
-      .getAllByRole("button", { name: "ルームを保存（準備中）" })
-      .forEach((button) => expect(button).toBeDisabled());
+      .getAllByRole("button", { name: "ルームを保存" })
+      .forEach((button) => expect(button).toBeEnabled());
     expect(screen.getAllByText("# カテゴリー未設定")).toHaveLength(3);
     expect(screen.getAllByLabelText("メッセージ件数は未対応")).toHaveLength(3);
   });

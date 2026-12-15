@@ -38,3 +38,14 @@ if (!HTMLElement.prototype.scrollIntoView) HTMLElement.prototype.scrollIntoView 
 // jsdom has no layout animations; Headless UI only needs the empty-animation state.
 // レイアウトのアニメーションは再現せず、「実行中のアニメーションなし」を返します。
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
+
+// 既存のCRUDテストでは、新しい共通データ取得だけを分離します。
+// CommunityFeatures.test.tsx はこのモックを解除して実際のProviderを検証します。
+jest.mock('@/app/components/CommunityProvider', () => ({
+  CommunityProvider: ({ children }: { children: import('react').ReactNode }) => children,
+  useCommunity: () => ({
+    requestLogin: jest.fn(), bookmarkIds: [], bookmarksLoading: false, bookmarkError: null,
+    bookmarkBusy: new Set(), reloadBookmarks: jest.fn(), toggleBookmark: jest.fn(),
+    unreadCount: 0, notificationError: null, refreshUnread: jest.fn(), updateUnreadCount: jest.fn(),
+  }),
+}));

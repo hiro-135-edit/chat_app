@@ -1,0 +1,6 @@
+<p>アカウント削除のリクエストを受け付けました。</p>
+<p>作成したルームとその中のメッセージ、ご自身の投稿、保存済み情報、通知、閲覧履歴、外部ログインの連携情報が削除されます。元に戻すことはできません。</p>
+<p style="padding:16px;background:#e6faff;border-radius:12px;color:#0e7490">有効期限は発行から<%= @minutes %>分です。<br>リンクを開くだけでは削除されません。ログイン後に内容を確認し、最終確認ボタンを押してください。</p>
+<p style="margin:28px 0"><a href="<%= @url %>" style="display:inline-block;background:#06b6d4;color:white;padding:14px 24px;border-radius:10px;font-weight:bold;text-decoration:none"><%= @button %></a></p>
+<p>心当たりがない場合は削除を確定せず、ツナガルの設定からパスワードを変更してください。外部ログインをご利用の場合は、そのサービスのログイン履歴も確認してください。</p>
+<p style="font-size:12px;color:#64748b;overflow-wrap:anywhere">ボタンが使えない場合：<br><%= @url %></p>

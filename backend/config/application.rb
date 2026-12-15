@@ -32,7 +32,6 @@ module Backend
     # config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
 
-    # ActiveRecordのSQLログを有効化
-    ActiveRecord::Base.logger = Logger.new($stdout)
+    # SQLのログレベルはRailsの設定に従い、認証情報のデバッグ出力を強制しません。
   end
 end

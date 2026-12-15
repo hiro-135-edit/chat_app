@@ -6,6 +6,7 @@ import { Trash2 } from "lucide-react";
 type Props = {
   open: boolean;
   title: string;
+  description?: string;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -14,6 +15,7 @@ type Props = {
 export default function ConfirmPopup({
   open,
   title,
+  description = "削除したルームは元に戻せません。",
   busy = false,
   onCancel,
   onConfirm,
@@ -39,7 +41,7 @@ export default function ConfirmPopup({
             {title}
           </Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-slate-500">
-            削除したルームは元に戻せません。
+            {description}
           </Dialog.Description>
           <div className="mt-6 flex justify-end gap-3">
             <button

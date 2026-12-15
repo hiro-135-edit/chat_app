@@ -822,3 +822,285 @@
     text-wrap: balance;
   }
 }
+
+@layer components {
+  .card-save {
+    @apply inline-flex text-slate-500 hover:bg-cyan-50 hover:text-cyan-600 disabled:opacity-50;
+  }
+  .card-save.is-saved {
+    @apply text-cyan-600;
+  }
+  .room-title {
+    @apply pr-11;
+  }
+  .room-card--owned .room-title {
+    @apply pr-[88px];
+  }
+  .notification-link {
+    @apply relative;
+  }
+  .notification-badge {
+    @apply absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-cyan-500 px-1 text-[10px] font-bold text-white;
+  }
+  .sidebar-link .notification-badge {
+    @apply right-0 top-0 lg:right-2 lg:top-2;
+  }
+  .notification-error-dot {
+    @apply absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500;
+  }
+  .collection-page {
+    @apply min-w-0 px-4 py-6 md:px-6 lg:px-8;
+    min-height: calc(
+      100dvh - var(--app-header-height) - var(--bottom-nav-space)
+    );
+  }
+  .library-section {
+    @apply py-6;
+  }
+  .collection-heading {
+    @apply mb-5 flex flex-wrap items-center justify-between gap-4;
+  }
+  .collection-heading h1,
+  .collection-heading h2 {
+    @apply flex items-center gap-2 text-xl font-bold text-slate-800;
+  }
+  .collection-heading h1 > svg,
+  .collection-heading h2 > svg {
+    @apply text-cyan-600;
+  }
+  .collection-description {
+    @apply mb-6 text-sm leading-relaxed text-slate-500;
+  }
+  .collection-status {
+    @apply flex items-center justify-center gap-2 py-12 text-sm text-slate-500;
+  }
+  .collection-error {
+    @apply mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700;
+  }
+  .history-actions {
+    @apply flex items-center justify-between gap-2 px-2 pt-2 text-xs text-slate-500;
+  }
+  .notification-list {
+    @apply space-y-4;
+  }
+  .notification-card {
+    @apply flex min-w-0 flex-col gap-4 rounded-[22px] border border-slate-200 bg-white p-5 md:flex-row md:items-center md:justify-between;
+  }
+  .notification-card.is-unread {
+    @apply border-cyan-200 bg-cyan-50/50;
+  }
+  .notification-content {
+    @apply min-w-0 flex-1 rounded-lg text-sm leading-relaxed text-slate-600;
+  }
+  .notification-content h2 {
+    @apply my-1 break-words text-base font-bold text-cyan-600;
+    overflow-wrap: anywhere;
+  }
+  .notification-content time {
+    @apply mt-2 block text-xs text-slate-500;
+  }
+  .notification-preview {
+    @apply mt-2 line-clamp-2 break-words;
+    overflow-wrap: anywhere;
+  }
+  .notification-state {
+    @apply text-xs font-semibold text-slate-500;
+  }
+  .is-unread .notification-state {
+    @apply text-cyan-600;
+  }
+  .notification-card > button {
+    @apply self-end md:shrink-0 md:self-center;
+  }
+}
+
+/* 色のみを切り替え、配置・素材・シアンのアクセントは共通に保ちます。 */
+html[data-mantine-color-scheme="dark"] {
+  color-scheme: dark;
+}
+[data-mantine-color-scheme="dark"] body,
+[data-mantine-color-scheme="dark"] .home-page,
+[data-mantine-color-scheme="dark"] .collection-page,
+[data-mantine-color-scheme="dark"] .chat-message-list,
+[data-mantine-color-scheme="dark"] .settings-page {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .app-sidebar,
+    .app-toolbar,
+    .bottom-navigation,
+    .room-card,
+    .dialog-card,
+    .chat-heading,
+    .chat-composer,
+    .chat-guest-notice,
+    .chat-page,
+    .settings-menu,
+    .settings-body,
+    .notification-card,
+    .rooms-empty,
+    .bg-white
+  ) {
+  background-color: #131f30;
+  border-color: #344155;
+  color: #e2e8f0;
+  box-shadow: 0 3px 12px #0003;
+}
+[data-mantine-color-scheme="dark"] .app-toolbar--home {
+  background-color: #131f30;
+}
+@screen lg {
+  [data-mantine-color-scheme="dark"] .app-toolbar--home {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .room-search,
+    .filter-button,
+    .sort-select select,
+    .view-switch button,
+    .button-secondary,
+    .text-field,
+    .bg-slate-50,
+    .bg-gray-200,
+    [class~="!bg-gray-200"]
+  ) {
+  background-color: #1d2b3e !important;
+  border-color: #425168;
+  color: #e2e8f0;
+}
+[data-mantine-color-scheme="dark"] :is(input, textarea) {
+  color: #e2e8f0;
+}
+[data-mantine-color-scheme="dark"]
+  :is(.room-search input, input::placeholder, textarea::placeholder) {
+  color: #a8b6ca;
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .text-slate-800,
+    .text-slate-700,
+    .text-black,
+    .brand-logo,
+    .room-list-heading h2,
+    .collection-heading h1,
+    .collection-heading h2,
+    .rooms-empty h2,
+    .rooms-empty h3
+  ) {
+  color: #edf2fa;
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .text-slate-600,
+    .text-slate-500,
+    .sidebar-link,
+    .settings-tab,
+    .bottom-nav-item,
+    .room-metadata,
+    .room-sort,
+    .feature-note,
+    .collection-description,
+    .collection-status,
+    .history-actions,
+    .notification-content,
+    .notification-content time,
+    .notification-state,
+    .icon-button
+  ) {
+  color: #acbace;
+}
+[data-mantine-color-scheme="dark"] :is(.text-slate-400, .sidebar-footnote) {
+  color: #99abc3;
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .border-slate-100,
+    .border-slate-200,
+    .border-gray-200,
+    .border-b,
+    .border-t,
+    .room-discovery,
+    .view-switch
+  ) {
+  border-color: #344155;
+}
+[data-mantine-color-scheme="dark"]
+  :is(
+    .room-total,
+    .settings-tab[aria-pressed="true"],
+    .view-switch button[aria-pressed="true"],
+    .notification-card.is-unread
+  ) {
+  background-color: #153446;
+  border-color: #24718b;
+  color: #e2e8f0;
+}
+[data-mantine-color-scheme="dark"] .filter-button[aria-pressed="true"] {
+  background-color: #06b6d4 !important;
+  border-color: transparent;
+  color: white;
+}
+[data-mantine-color-scheme="dark"]
+  :is(.sidebar-link.is-active, .sidebar-login) {
+  background: #153446;
+  color: #0e7490;
+  border-color: #24718b;
+}
+[data-mantine-color-scheme="dark"] .bottom-nav-item[aria-current="page"] {
+  color: #0891b2;
+}
+[data-mantine-color-scheme="dark"]
+  :is(.card-save.is-saved, .is-unread .notification-state) {
+  color: #0891b2;
+}
+[data-mantine-color-scheme="dark"] :is(.card-save, .card-menu):hover,
+[data-mantine-color-scheme="dark"]
+  :is(.icon-button, .bottom-nav-item, .settings-tab, .button-secondary):hover {
+  background-color: #24394e;
+}
+[data-mantine-color-scheme="dark"] .collection-error {
+  background-color: #3a1d2a;
+  border-color: #824155;
+  color: #fda4af;
+}
+[data-mantine-color-scheme="dark"] .chat-message-list .bg-white {
+  background-color: #1d2b3e;
+  color: #e2e8f0;
+}
+[data-mantine-color-scheme="dark"] .chat-action-menu button {
+  color: #d9e3f1;
+}
+[data-mantine-color-scheme="dark"] .chat-action-menu button:hover {
+  background-color: #24394e;
+}
+[data-mantine-color-scheme="dark"] .chat-action-menu button.text-red-600 {
+  color: #fb7185;
+}
+[data-mantine-color-scheme="dark"] .bg-amber-50 {
+  background-color: #3a3020;
+  color: #fcd34d;
+}
+[data-mantine-color-scheme="dark"] .mantine-Modal-content,
+[data-mantine-color-scheme="dark"] .mantine-Modal-header {
+  background-color: #131f30;
+}
+[data-mantine-color-scheme="dark"] .mantine-Tabs-tab {
+  background-color: #131f30;
+}
+[data-mantine-color-scheme="dark"] .dialog-card {
+  border-color: #344155;
+}
+
+[data-mantine-color-scheme="dark"] .sidebar-link:not(:disabled):hover {
+  background-color: #24394e;
+  color: #0e7490;
+}
+/* 水色のバナーを維持するため、その上の説明文も元の濃さを保ちます。 */
+[data-mantine-color-scheme="dark"] .community-hero .hero-description {
+  color: #64748b;
+}

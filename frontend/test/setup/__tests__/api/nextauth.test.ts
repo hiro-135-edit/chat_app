@@ -1,142 +1,459 @@
-// 認証処理の関数を直接呼び、ログイン判定・外部ログインの連携・ログイン情報の引き継ぎを確認します。
-// 外部へのHTTP通信だけをモックに置き換え、アプリ本体の認証関数を検証します。
-import type { NextAuthOptions, User, Account, Session } from 'next-auth';
-import type { JWT } from 'next-auth/jwt';
-import type { CredentialsConfig } from 'next-auth/providers/credentials';
-// Exercise the real application callbacks; only the external HTTP boundary is replaced.
+// NextAuthの実際の認証コールバックを呼び、HTTP境界だけを置き換えて検証します。
+import type {
+  NextAuthOptions,
+  User,
+  Account,
+  Session,
+  Profile,
+} from "next-auth";
+import type { JWT } from "next-auth/jwt";
+import type { CredentialsConfig } from "next-auth/providers/credentials";
 let options: NextAuthOptions;
 let fetchMock: jest.Mock;
-let authorize: CredentialsConfig['authorize'];
-// 認証関数へ渡す共通データと、各コールバック（認証の段階ごとに呼ばれる関数）の呼び出しを用意します。
-const credentialRequest = {} as Parameters<CredentialsConfig['authorize']>[1];
-const credentials = { email: 'alice@example.com', password: 'Password123', name: 'Alice' };
-const login = (input: Record<string, string> | undefined = credentials) => authorize(input, credentialRequest);
-const oauthAccount = { provider: 'google', providerAccountId: 'subject-1', type: 'oauth' } as Account;
-const signIn = (user: User, account: Account | null = oauthAccount) => options.callbacks!.signIn!({ user, account });
-const jwt = (token: JWT, extra: Record<string, unknown> = {}) => options.callbacks!.jwt!({ token, user: undefined, account: null, ...extra } as unknown as Parameters<NonNullable<NonNullable<NextAuthOptions['callbacks']>['jwt']>>[0]);
-const session = (token: JWT, user?: Session['user']) => options.callbacks!.session!({ session: { expires: '2030-01-01', user }, token } as Parameters<NonNullable<NonNullable<NextAuthOptions['callbacks']>['session']>>[0]);
-// 各テストで設定と通信を初期化し、認証設定から実際のメール・パスワード確認関数を取り出します。
+let authorize: CredentialsConfig["authorize"];
+const credentials = {
+  email: "alice@example.test",
+  password: "Password123",
+  name: "Alice",
+};
+const account = {
+  provider: "google",
+  providerAccountId: "subject-1",
+  type: "oauth",
+} as Account;
+const login = (input: Record<string, string> | undefined = credentials) =>
+  authorize(input, {} as Parameters<CredentialsConfig["authorize"]>[1]);
+const signIn = (
+  user: User,
+  provider: Account | null = account,
+  profile?: Profile,
+) => options.callbacks!.signIn!({ user, account: provider, profile });
+const jwt = (token: JWT, extra: Record<string, unknown> = {}) =>
+  options.callbacks!.jwt!({
+    token,
+    user: undefined,
+    account: null,
+    ...extra,
+  } as unknown as Parameters<
+    NonNullable<NonNullable<NextAuthOptions["callbacks"]>["jwt"]>
+  >[0]);
+const session = (token: JWT, user?: Session["user"]) =>
+  options.callbacks!.session!({
+    session: { expires: "2030-01-01", user },
+    token,
+  } as Parameters<
+    NonNullable<NonNullable<NextAuthOptions["callbacks"]>["session"]>
+  >[0]);
+const notify = (user: User = { id: "1", userId: "1" }) =>
+  options.events!.signIn!({ user, account, isNewUser: false });
 beforeEach(async () => {
-    jest.resetModules();
-    process.env.NEXTAUTH_URL = 'http://front.test';
-    process.env.BFF_SHARED_TOKEN = 'test-token';
-    fetchMock = jest.fn();
-    global.fetch = fetchMock;
-    jest.spyOn(console, 'error').mockImplementation(() => { });
-    options = (await import('@/lib/nextauth/auth')).authOptions;
-    const provider = options.providers.find((item) => item.id === 'credentials') as CredentialsConfig;
-    // next-auth merges provider.options into the provider at runtime.
-    authorize = (provider.options as CredentialsConfig).authorize;
+  jest.resetModules();
+  process.env.NEXTAUTH_URL = "http://front.test";
+  process.env.BACKEND_API_URL = "http://rails.test";
+  process.env.BFF_SHARED_TOKEN = "test-token";
+  fetchMock = jest.fn();
+  global.fetch = fetchMock;
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  options = (await import("@/lib/nextauth/auth")).createAuthOptions({
+    browser: "Chrome",
+    operating_system: "macOS",
+    device: "PC",
+  });
+  const provider = options.providers.find(
+    (item) => item.id === "credentials",
+  ) as CredentialsConfig;
+  authorize = (provider.options as CredentialsConfig).authorize;
 });
 afterEach(() => jest.restoreAllMocks());
-describe('credential decisions', () => {
-    const incomplete: Array<Record<string, string> | undefined> = [undefined, {}, { email: 'a@b.com' }, { password: 'secret' }, { email: '', password: 'secret' }];
-    // メールやパスワードが不足した場合は、通信せず認証失敗を表す null を返します。
-    it.each(incomplete)('does not contact Rails with incomplete credentials: %j', async (input) => {
-        await expect(authorize(input, credentialRequest)).resolves.toBeNull();
-        expect(fetchMock).not.toHaveBeenCalled();
+describe("credentials and unverified registrations", () => {
+  it.each([
+    undefined,
+    {},
+    { email: "a@b.test" },
+    { password: "secret" },
+    { email: "", password: "secret" },
+  ])("rejects missing credentials %j", async (input) => {
+    expect(
+      await authorize(
+        input as Record<string, string> | undefined,
+        {} as Parameters<CredentialsConfig["authorize"]>[1],
+      ),
+    ).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("uses Rails canonical identity and server authentication", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ id: 42, name: "Saved", email: "saved@example.test" }),
+    );
+    expect(await login()).toEqual({
+      id: "42",
+      userId: "42",
+      name: "Saved",
+      email: "saved@example.test",
     });
-    // ログイン・登録の送信先を切り替え、必要な項目だけを送り、返ったIDを文字列に統一します。
-    it.each(['login', 'register'])('sends only credential fields to the %s route and normalizes user identity', async (mode) => {
-        fetchMock.mockResolvedValue(Response.json({ id: 42, name: 'Saved', email: 'saved@example.com' }));
-        await expect(login({ ...credentials, mode })).resolves.toEqual({ id: '42', userId: '42', name: 'Saved', email: 'saved@example.com' });
-        expect(fetchMock).toHaveBeenCalledWith(`http://front.test/api/bff/auth/${mode === 'register' ? 'signup' : 'login'}`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Alice', email: 'alice@example.com', password: 'Password123' }) }));
-    });
-    // エラーコード配列の先頭、単一のエラー、共通エラーの順で使える情報を選ぶことを確認します。
-    it.each([
-        [{ error_codes: ['password_too_short', 'validation_error'], error: 'ignored' }, 'password_too_short'],
-        [{ error_codes: [], error: 'invalid_credentials' }, 'invalid_credentials'],
-        [{ error_codes: [] }, 'auth_failed'],
-        [{}, 'auth_failed'],
-    ])('selects the first useful error from %j', async (body, code) => {
-        fetchMock.mockResolvedValue(Response.json(body, { status: 422 }));
-        await expect(login()).rejects.toThrow(code);
-    });
-    // 通信先のエラーが空やHTMLの場合も、ステータスを含む例外として扱います。
-    it.each(['', '<html>unavailable</html>'])('reports malformed upstream errors (%s)', async (text) => {
-        fetchMock.mockResolvedValue(new Response(text, { status: 502, headers: { location: '/error' } }));
-        await expect(login()).rejects.toThrow('unexpected_error_502');
-    });
-    // HTTP上は成功でも使えるユーザーIDやメール情報がなければ、ログインを成立させません。
-    it.each([{}, { id: null }, { id: 1, email: '' }])('refuses successful responses without a usable identity: %j', async (data) => {
-        fetchMock.mockResolvedValue(Response.json(data));
-        await expect(login()).resolves.toBeNull();
-    });
-    // 成功応答がJSONとして読めなければ、ユーザー情報を作らず null を返します。
-    it('refuses a non-JSON successful response', async () => {
-        fetchMock.mockResolvedValue(new Response('not json'));
-        await expect(login()).resolves.toBeNull();
-    });
-    // 返却された情報に名前がない時は入力した名前を使い、入力もなければ null にします。
-    it.each([true, false])('falls back to submitted name when present (%s)', async (withName) => {
-        fetchMock.mockResolvedValue(Response.json({ id: 1 }));
-        const input = { email: credentials.email, password: credentials.password, ...(withName ? { name: 'Alice' } : {}) };
-        await expect(login(input)).resolves.toMatchObject({ email: credentials.email, name: withName ? 'Alice' : null });
-    });
-    // 通信失敗の例外を呼び出し元へ返し、認証済みユーザーを作らないことを確認します。
-    it('propagates transport failure instead of inventing an authenticated user', async () => {
-        fetchMock.mockRejectedValue(new Error('offline'));
-        await expect(login()).rejects.toThrow('offline');
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://rails.test/api/auth/login",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-BFF-Token": "test-token",
+        },
+        body: JSON.stringify({
+          name: credentials.name,
+          email: credentials.email,
+          password: credentials.password,
+        }),
+      }),
+    );
+  });
+  it("never creates a session from an accepted pending registration", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { message: "verification_email_requested" },
+        { status: 202 },
+      ),
+    );
+    await expect(login({ ...credentials, mode: "register" })).rejects.toThrow(
+      "REGISTER_OK",
+    );
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://rails.test/api/auth/signup",
+    );
+  });
+  it.each([
+    [{ error_codes: ["password_too_short"] }, "password_too_short"],
+    [{ error: "invalid_credentials" }, "invalid_credentials"],
+    [{}, "auth_failed"],
+  ])("preserves safe errors %j", async (body, error) => {
+    fetchMock.mockResolvedValue(Response.json(body, { status: 422 }));
+    await expect(login()).rejects.toThrow(error as string);
+  });
+  it.each(["", "<html>private failure</html>"])(
+    "does not expose malformed backend error %s",
+    async (body) => {
+      fetchMock.mockResolvedValue(new Response(body, { status: 502 }));
+      await expect(login()).rejects.toThrow("auth_failed");
+    },
+  );
+  it.each([{}, { id: 1 }, { id: null }, { id: 1, email: "" }])(
+    "refuses incomplete identity %j",
+    async (body) => {
+      fetchMock.mockResolvedValue(Response.json(body));
+      expect(await login()).toBeNull();
+    },
+  );
+  it("handles absent name without trusting submitted profile", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ id: 1, email: credentials.email }),
+    );
+    expect(await login()).toMatchObject({ name: null });
+  });
+  it("rejects transport errors without an identity", async () => {
+    fetchMock.mockRejectedValue(new Error("offline"));
+    await expect(login()).rejects.toThrow("offline");
+  });
 });
-describe('OAuth synchronization', () => {
-    // 外部ログイン以外の場合は、Railsへのユーザー連携処理を行わないことを確認します。
-    it.each([null, { ...oauthAccount, provider: 'credentials' }])('bypasses upsert for %j', async (account) => {
-        await expect(signIn({ id: '1' }, account)).resolves.toBe(true);
-        expect(fetchMock).not.toHaveBeenCalled();
+describe("one-time signup verification", () => {
+  const proof = `42.${"a".repeat(64)}`;
+  const verify = (input = {}) =>
+    login({ mode: "verify_signup", token: proof, ...input });
+
+  it("uses only the proof and the Rails identity, then the existing JWT/session callbacks", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ id: 42, email: "saved@example.test", name: "Saved" }),
+    );
+    const user = await verify({
+      email: "forged@example.test",
+      password: "unused",
+      name: "Forged",
+      userId: "999",
     });
-    // 外部ログイン後のユーザー連携がRailsで拒否された場合、ログインも失敗にします。
-    it('rejects sign-in when Rails refuses identity synchronization', async () => {
-        fetchMock.mockResolvedValue(Response.json({ error: 'invalid' }, { status: 422 }));
-        await expect(signIn({ id: 'provider-id' })).resolves.toBe(false);
+    expect(user).toEqual({
+      id: "42",
+      userId: "42",
+      email: "saved@example.test",
+      name: "Saved",
     });
-    // 外部サービスのIDではなくRailsのユーザーIDを採用し、Rails側の名前が空なら元の名前を残します。
-    it.each(['Stored name', '', null])('adopts the Rails identity while handling name %j', async (name) => {
-        fetchMock.mockResolvedValue(Response.json({ railsUserId: 7, railsUserName: name }));
-        const user: User = { id: 'provider-id', name: 'Provider name', email: 'a@example.com' };
-        await expect(signIn(user)).resolves.toBe(true);
-        expect(user).toMatchObject({ userId: '7', name: name || 'Provider name' });
-        expect(fetchMock).toHaveBeenCalledWith('http://front.test/api/bff/auth/upsert', expect.objectContaining({ headers: { 'Content-Type': 'application/json', 'X-BFF-Token': 'test-token' }, body: JSON.stringify({ provider: 'google', providerSub: 'subject-1', email: 'a@example.com', name: 'Provider name' }) }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://rails.test/api/auth/email/confirm",
+      expect.objectContaining({
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-BFF-Token": "test-token",
+        },
+        body: JSON.stringify({ token: proof }),
+      }),
+    );
+    const token = await jwt({}, { user });
+    expect(await session(token)).toMatchObject({
+      userId: "42",
+      user: { email: "saved@example.test" },
     });
-    // 名前・メールがない時は null、共有トークン未設定時は空文字を送る現在の挙動を確認します。
-    it('sends null optional profile fields and the existing empty-token fallback', async () => {
-        delete process.env.BFF_SHARED_TOKEN;
-        fetchMock.mockResolvedValue(Response.json({ railsUserId: 8, railsUserName: null }));
-        await signIn({ id: 'provider-id' });
-        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ provider: 'google', providerSub: 'subject-1', email: null, name: null });
-        expect(fetchMock.mock.calls[0][1].headers['X-BFF-Token']).toBe('');
-    });
+    expect(JSON.stringify(token)).not.toContain(proof);
+    expect(token).not.toHaveProperty("password");
+  });
+
+  it.each(["", "invalid", `0.${"a".repeat(64)}`, `42.${"a".repeat(63)}`])(
+    "rejects malformed proof %s before contacting Rails",
+    async (token) => {
+      await expect(verify({ token })).rejects.toThrow(
+        "invalid_or_expired_token",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    [422, "invalid_or_expired_token", "invalid_or_expired_token"],
+    [429, "rate_limited", "rate_limited"],
+    [500, "internal secret", "auth_failed"],
+  ])(
+    "refuses Rails failure %s with a safe error",
+    async (status, error, expected) => {
+      fetchMock.mockResolvedValue(
+        Response.json(
+          { error, id: 42, email: "forged@example.test" },
+          { status: status as number },
+        ),
+      );
+      await expect(verify()).rejects.toThrow(expected as string);
+    },
+  );
+  it.each([
+    {},
+    { message: "registration_complete" },
+    { id: 42 },
+    { id: 42, email: "" },
+  ])(
+    "never authenticates an incomplete confirmation response %j",
+    async (body) => {
+      fetchMock.mockResolvedValue(Response.json(body));
+      expect(await verify()).toBeNull();
+    },
+  );
+  it("rejects malformed responses and hides transport details", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("private backend response", { status: 502 }),
+    );
+    await expect(verify()).rejects.toThrow("auth_failed");
+    fetchMock.mockRejectedValueOnce(new Error(`timeout with token ${proof}`));
+    await expect(verify()).rejects.toThrow(/^auth_failed$/);
+  });
 });
-describe('JWT/session state transitions', () => {
-    // サインイン時に、ユーザーIDと明示的な null を含むプロフィールをJWT（署名付きの認証情報）へ写します。
-    it('copies identity and explicit null profile fields only on sign-in', async () => {
-        await expect(jwt({ userId: 'old', name: 'Old', email: 'old@example.com' }, { user: { id: '1', userId: '1', name: null, email: null } })).resolves.toMatchObject({ userId: '1', name: null, email: null });
+describe("OAuth verified identity", () => {
+  it.each([null, { ...account, provider: "credentials" }])(
+    "skips upsert for %j",
+    async (provider) => {
+      expect(await signIn({ id: "1" }, provider)).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+  it.each([true, false, undefined])(
+    "only forwards verified provider email when claim is true (%s)",
+    async (verified) => {
+      fetchMock.mockResolvedValue(
+        Response.json({
+          railsUserId: 7,
+          railsUserName: "Saved",
+          railsUserEmail: "saved@example.test",
+        }),
+      );
+      const user = { id: "provider", email: "a@example.test" };
+      expect(
+        await signIn(user, account, {
+          email: "a@example.test",
+          email_verified: verified,
+          hd: "example.test",
+        } as Profile),
+      ).toBe(true);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).emailVerified).toBe(
+        verified === true,
+      );
+      expect(user).toMatchObject({
+        userId: "7",
+        name: "Saved",
+        email: "saved@example.test",
+      });
+    },
+  );
+  it.each([
+    ["test@gmail.com", true],
+    ["test@example.test", false],
+  ] as const)(
+    "only trusts Google-managed addresses without hd (%s)",
+    async (email, expected) => {
+      fetchMock.mockResolvedValue(Response.json({ railsUserId: 7 }));
+      await signIn({ id: "provider", email }, account, {
+        email,
+        email_verified: true,
+      } as Profile);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).emailVerified).toBe(
+        expected,
+      );
+    },
+  );
+  it("does not trust mismatched verified email claims", async () => {
+    fetchMock.mockResolvedValue(Response.json({ railsUserId: 7 }));
+    await signIn({ id: "provider", email: "a@example.test" }, account, {
+      email: "b@example.test",
+      email_verified: true,
+      hd: "example.test",
+    } as Profile);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).emailVerified).toBe(
+      false,
+    );
+  });
+  it("redirects unverified new OAuth users to a fragment-only setup proof", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { verification_required: true, setup_token: "setup-proof" },
+        { status: 202 },
+      ),
+    );
+    expect(await signIn({ id: "provider" })).toBe(
+      "http://front.test/auth/oauth-email#token=setup-proof",
+    );
+  });
+  it.each(["rejected", "missing-id", "offline"])(
+    "refuses %s synchronization",
+    async (failure) => {
+      if (failure === "offline")
+        fetchMock.mockRejectedValue(new Error("secret"));
+      else
+        fetchMock.mockResolvedValue(
+          Response.json({}, { status: failure === "rejected" ? 422 : 200 }),
+        );
+      expect(await signIn({ id: "provider" })).toBe(false);
+    },
+  );
+  it("rejects unsupported providers", async () => {
+    expect(await signIn({ id: "1" }, { ...account, provider: "forged" })).toBe(
+      false,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+describe("session revocation and authoritative profile", () => {
+  it("initializes JWT only from the authenticated user", async () => {
+    expect(
+      await jwt({}, { user: { userId: "1", name: null, email: null } }),
+    ).toMatchObject({
+      userId: "1",
+      name: null,
+      email: null,
+      backendUnavailable: false,
     });
-    // 新しいユーザー情報に項目がない場合は、既存のトークンの値を維持します。
-    it('keeps token fields when optional user fields are absent', async () => {
-        const token = { userId: '1', name: 'Existing', email: 'e@example.com' };
-        await expect(jwt({ ...token }, { user: {} })).resolves.toEqual(token);
-        await expect(jwt({ ...token })).resolves.toEqual(token);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("does not fetch for an anonymous token", async () => {
+    expect(await jwt({})).toEqual({});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("ignores client profile changes and reads canonical profile without enqueueing mail", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          id: 1,
+          name: "Verified",
+          email: "verified@example.test",
+        }),
+      ),
+    );
+    for (const trigger of ["update", undefined]) {
+      expect(
+        await jwt(
+          { userId: "1" },
+          {
+            trigger,
+            session: { userId: "999", email: "attacker@example.test" },
+          },
+        ),
+      ).toMatchObject({
+        userId: "1",
+        name: "Verified",
+        email: "verified@example.test",
+        backendUnavailable: false,
+      });
+    }
+    expect(
+      fetchMock.mock.calls.every(
+        ([url]) => url === "http://rails.test/api/auth/session_status",
+      ),
+    ).toBe(true);
+  });
+  it.each([401, 404])("revokes a deleted user JWT (%s)", async (status) => {
+    fetchMock.mockResolvedValue(Response.json({}, { status }));
+    await expect(jwt({ userId: "1" })).rejects.toThrow("session_revoked");
+  });
+  it.each(["offline", "503", "mismatch", "invalid-json"])(
+    "fails closed but retains recoverable JWT during %s",
+    async (failure) => {
+      if (failure === "offline")
+        fetchMock.mockRejectedValue(new Error("offline"));
+      else if (failure === "invalid-json")
+        fetchMock.mockResolvedValue(new Response("invalid"));
+      else
+        fetchMock.mockResolvedValue(
+          Response.json({ id: 2 }, { status: failure === "503" ? 503 : 200 }),
+        );
+      const token = await jwt({ userId: "1" });
+      expect(token).toMatchObject({ userId: "1", backendUnavailable: true });
+      expect(await session(token)).toMatchObject({
+        userId: undefined,
+        error: "BackendUnavailable",
+      });
+    },
+  );
+  it("preserves avatar and canonical profile", async () => {
+    expect(
+      await session(
+        { userId: "1", name: "Verified", email: "v@example.test" },
+        { image: "/avatar" },
+      ),
+    ).toMatchObject({
+      userId: "1",
+      user: { name: "Verified", email: "v@example.test", image: "/avatar" },
     });
-    // プロフィール更新では名前・メールだけを変更し、ブラウザーから渡された別のユーザーIDは採用しません。
-    it.each([
-        [{ name: 'Changed', email: 'c@example.com', userId: 'attacker' }, 'Changed', 'c@example.com'],
-        [{ name: '', email: '' }, 'Original', 'o@example.com'],
-        [null, 'Original', 'o@example.com'],
-    ])('updates editable fields but never accepts client-supplied identity: %j', async (data, name, email) => {
-        await expect(jwt({ userId: '1', name: 'Original', email: 'o@example.com' }, { trigger: 'update', session: data })).resolves.toEqual({ userId: '1', name, email });
+    expect(await session({})).toMatchObject({
+      user: { name: null, email: null },
     });
-    // 更新操作として呼ばれていない場合、渡されたプロフィール情報でトークンを書き換えません。
-    it('ignores a session payload outside the update transition', async () => {
-        await expect(jwt({ userId: '1', name: 'Original' }, { session: { name: 'Spoofed' } })).resolves.toMatchObject({ name: 'Original' });
+  });
+});
+describe("successful login event notification", () => {
+  it("deduplicates one event and includes estimated metadata", async () => {
+    fetchMock.mockResolvedValue(Response.json({}, { status: 202 }));
+    await notify();
+    await notify();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://rails.test/api/auth/login_notifications",
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      event_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
+      login_method: "google",
+      browser: "Chrome",
+      operating_system: "macOS",
+      device: "PC",
     });
-    // 画面へ渡すログイン情報はトークンの名前・メールを優先し、既存のアバター画像は残します。
-    it('prefers token profile fields while preserving the session avatar', async () => {
-        await expect(session({ userId: '1', name: 'Token', email: 't@example.com' }, { name: 'Old', email: 'o@example.com', image: '/avatar' })).resolves.toMatchObject({ userId: '1', user: { name: 'Token', email: 't@example.com', image: '/avatar' } });
-    });
-    // トークンに名前・メールがない時は既存のログイン情報を使い、それもなければ null にします。
-    it('falls back to the existing session or explicit nulls', async () => {
-        await expect(session({}, { name: 'Old', email: 'o@example.com' })).resolves.toMatchObject({ user: { name: 'Old', email: 'o@example.com' } });
-        await expect(session({})).resolves.toMatchObject({ user: { name: null, email: null } });
-    });
+  });
+  it.each(["offline", "rejected"])(
+    "does not interrupt login on %s enqueue failure",
+    async (failure) => {
+      if (failure === "offline")
+        fetchMock.mockRejectedValue(new Error("SMTP secret"));
+      else fetchMock.mockResolvedValue(Response.json({}, { status: 503 }));
+      await expect(notify()).resolves.toBeUndefined();
+      expect(console.error).toHaveBeenCalledWith(
+        "[auth] login_notification_enqueue_failed",
+      );
+    },
+  );
+  it("does not notify before a Rails identity exists", async () => {
+    await notify({ id: "provider" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

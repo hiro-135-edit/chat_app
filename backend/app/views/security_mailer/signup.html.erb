@@ -1,0 +1,7 @@
+<p><%= @action.name.presence || 'ご利用者' %>様</p>
+<p><%= @description %></p>
+<p style="padding:16px;background:#e6faff;border-radius:12px;color:#0e7490">リンクの有効期限は発行から<%= @minutes %>分です。<br>期限：<%= @action.expires_at.in_time_zone('Asia/Tokyo').strftime('%Y年%m月%d日 %H:%M（日本時間）') %></p>
+<p style="margin:28px 0"><a href="<%= @url %>" style="display:inline-block;background:#06b6d4;color:#fff;padding:14px 24px;border-radius:10px;font-weight:bold;text-decoration:none"><%= @button %></a></p>
+<% if @action.provider.present? %><p>確認後は<%= @action.provider == 'google' ? 'Google' : 'X' %>でログインしてください。</p><% end %>
+<p>この登録・変更に心当たりがない場合は、リンクを開かずにこのメールを破棄してください。確認されなければ登録・変更は完了しません。</p>
+<p style="font-size:12px;color:#64748b;overflow-wrap:anywhere">ボタンが使えない場合：<br><%= @url %></p>

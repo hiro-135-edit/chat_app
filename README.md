@@ -25,6 +25,7 @@
 - Headless UI 2.2.9
 - Tabler Icons 3.36.1
 - Framer Motion 12.23.26
+- Lucide React 1.89.0
 
 #### コード品質
 - ESLint 9.39.2
@@ -37,12 +38,13 @@
 ### バックエンド
 - Ruby 3.3.10
 - Rails 7.2.3
-- PostgreSQL 1.5.9
+- PostgreSQL 15（ローカルDocker） / pg 1.5.9
 
 #### 認証
 - Devise 4.9.4
 - JWT（devise-jwt 0.12.1）
-- OAuth（Google, Facebook）
+- OAuth（Google・X）
+- Action Mailer / Active Job（ローカル受信はMailpit）
 
 #### コード品質
 - rubocop 1.81.7
@@ -59,7 +61,8 @@
 
 ## 4. 機能一覧
 - ユーザー登録 / ログイン / ログアウト / 削除 /　パスワード変更
-- Google・FacebookのOuth機能
+- Google・Xでのログイン
+- 新規登録・アドレス変更・アカウント削除のメール確認、ログイン成功時のメール通知（第10節）
 - ルーム作成 / 一覧 / 削除
 - メッセージ投稿 / 一覧 / 編集 / 削除
 - メールアドレス・名前の変更機能 
