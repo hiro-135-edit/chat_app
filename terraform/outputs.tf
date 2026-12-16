@@ -20,6 +20,13 @@ locals {
     execution_role_arn    = aws_iam_role.execution.arn
     task_role_arn         = aws_iam_role.task.arn
     log_group             = aws_cloudwatch_log_group.app.name
+    mail = {
+      enabled           = var.production_email_enabled
+      domain            = local.mail_domain
+      from_address      = local.mail_from
+      public_url        = "https://chatroomblog.com"
+      configuration_set = aws_sesv2_configuration_set.transactional.configuration_set_name
+    }
   }
 }
 

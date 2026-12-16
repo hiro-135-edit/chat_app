@@ -5,6 +5,8 @@ class EmailAction < ApplicationRecord
   ADDRESS_CHANGES = %w[email_change_approval email_change_verification].freeze
   ACCOUNT_ACTIONS = (ADDRESS_CHANGES + %w[password_change delete_account]).freeze
   PURPOSES = (ACCOUNT_ACTIONS + %w[signup oauth_setup]).freeze
+  # 登録・アドレス変更・パスワード変更のメール確認。再送・削除・OAuth準備の期限とは別です。
+  VERIFICATION_TTL = 10.minutes
   validates :purpose, inclusion: { in: PURPOSES }
   self.filter_attributes += %i[email original_email encrypted_password nonce token_digest]
 
@@ -40,7 +42,7 @@ class EmailAction < ApplicationRecord
   end
 
   def self.issue_address_change!(user, email, purpose:)
-    issue!(purpose: purpose, scope: "change:#{user.id}", ttl: 30.minutes,
+    issue!(purpose: purpose, scope: "change:#{user.id}", ttl: VERIFICATION_TTL,
            attributes: { user_id: user.id, email: email, original_email: user.email, name: user.name })
   end
 

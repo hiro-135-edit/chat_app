@@ -3,6 +3,12 @@ variable "aws_account_id" {
   default = "204681964164"
 }
 
+variable "production_email_enabled" {
+  description = "SESのドメイン認証とサンドボックス解除が完了してから有効にします。"
+  type        = bool
+  default     = false
+}
+
 variable "restore_snapshot_identifier" {
   description = "Original snapshot is never modified. Supply the approved upgraded COPY identifier."
   type        = string

@@ -81,7 +81,7 @@ const LoginModal = ({ opened, onClose }: Props) => {
       }
       setMsg({
         type: "success",
-        text: "登録可能なメールアドレスの場合、確認メールを送信します。30分以内にリンクを開いてください。",
+        text: "登録可能なメールアドレスの場合、確認メールを送信します。10分以内にリンクを開いてください。",
       });
       setEmailL(emailS);
       setPassS("");

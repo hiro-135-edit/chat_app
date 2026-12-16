@@ -31,7 +31,7 @@ RSpec.describe 'Account changes', type: :request do
     expect(mail.to).to eq([recipient])
     [mail.text_part, mail.html_part].each do |part|
       content = part.body.decoded
-      expect(content).to include("purpose=#{fragment}", action.raw_token, '30分')
+      expect(content).to include("purpose=#{fragment}", action.raw_token, '10分')
       expect(content).not_to include(password)
       expect(content).not_to include(replacement)
     end
@@ -61,14 +61,14 @@ RSpec.describe 'Account changes', type: :request do
     approval = deliver_link('email_change_approval', old, 'approve')
     expect(ActionMailer::Base.deliveries.last.text_part.body.decoded).to include(address)
     verify('change/confirm', approval)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     verify('change/approve', approval, other)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     verify('change/approve', approval)
     expect(response).to have_http_status(:accepted)
     expect(user.reload.email).to eq(old)
     verify('change/approve', approval)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(SecurityMailDelivery.count).to eq(2)
     final = deliver_link('email_change_verification', address, 'change')
     expect(final).not_to eq(approval)
@@ -76,16 +76,16 @@ RSpec.describe 'Account changes', type: :request do
     expect(response).to have_http_status(:ok)
     expect(user.reload.email).to eq(address)
     verify('change/confirm', final)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
   it 'validates new passwords even for direct calls and never queues invalid input' do
     [nil, '', password, ['Bad12345'], "Ab1#{'x' * 70}"].each do |value|
       request_password(value)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
     request_password(replacement, nil)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(SecurityMailDelivery.count).to eq(0)
   end
 
@@ -97,9 +97,9 @@ RSpec.describe 'Account changes', type: :request do
     expect(Devise::Encryptor.compare(User, action.encrypted_password, replacement)).to be(true)
     token = deliver_link('password_change', user.email, 'password')
     verify('password/confirm', token, other)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     verify('password/confirm', token.reverse)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(user.reload.valid_password?(password)).to be(true)
     expect(user.valid_password?(replacement)).to be(false)
     verify('password/confirm', token)
@@ -108,10 +108,10 @@ RSpec.describe 'Account changes', type: :request do
     expect(user.valid_password?(password)).to be(false)
     expect(action.reload.encrypted_password).to be_nil
     verify('password/confirm', token)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
-  it 'invalidates older requests and expires each link after 30 minutes' do
+  it 'invalidates older requests and expires each link after 10 minutes' do
     request_password
     first = EmailAction.last.raw_token
     request_password
@@ -120,15 +120,46 @@ RSpec.describe 'Account changes', type: :request do
     request_password('Another123')
     second = EmailAction.last.raw_token
     verify('password/confirm', first)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     request_address
     approval = EmailAction.last.raw_token
-    travel 30.minutes
+    travel 10.minutes
     verify('password/confirm', second)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     verify('change/approve', approval)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(user.reload.valid_password?(password)).to be(true)
+  end
+
+  # 各メール確認は9分59秒まで有効、10分ちょうどで失効します。
+  [
+    ['email_change_approval', 'change/approve', :accepted],
+    ['email_change_verification', 'change/confirm', :ok],
+    ['password_change', 'password/confirm', :ok]
+  ].each do |purpose, path, success|
+    [599, 600].each do |elapsed|
+      it "checks the ten-minute boundary for #{purpose} after #{elapsed} seconds" do
+        freeze_time do
+          if purpose == 'password_change'
+            request_password
+          else
+            request_address
+            verify('change/approve', EmailAction.last.raw_token) if purpose == 'email_change_verification'
+          end
+          action = EmailAction.find_by!(user: user, purpose: purpose)
+          expect(action.expires_at).to eq(10.minutes.from_now)
+          token = action.raw_token
+          travel elapsed.seconds
+          verify(path, token)
+          expect(response).to have_http_status(elapsed == 599 ? success : :unprocessable_content)
+          if elapsed == 600
+            expect(user.reload.email).not_to eq(address)
+            expect(user.valid_password?(password)).to be(true)
+            expect(action.reload.used_at).to be_nil
+          end
+        end
+      end
+    end
   end
 
   it 'invalidates a pending address change when the password changes' do
@@ -139,7 +170,7 @@ RSpec.describe 'Account changes', type: :request do
     verify('password/confirm', EmailAction.last.raw_token)
     expect(response).to have_http_status(:ok)
     verify('change/confirm', pending)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
   it 'cannot change a password using a link issued for an older address' do
@@ -151,7 +182,7 @@ RSpec.describe 'Account changes', type: :request do
     verify('change/confirm', EmailAction.last.raw_token)
     expect(response).to have_http_status(:ok)
     verify('password/confirm', token)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(pending.reload.encrypted_password).to be_nil
   end
 end

@@ -13,6 +13,11 @@ on:
         type: string
         default: chat-app-db-restore-pg17
         description: "Approved upgraded COPY, never the original snapshot"
+      production_email:
+        type: choice
+        options: [keep, enable, disable]
+        default: keep
+        description: "Keep current mail setting; enable only after SES verification and production access"
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
           done
       - run: python3 -m unittest discover -s scripts/infra/tests -v
       - run: terraform -chdir=terraform/runtime test
+      - run: terraform -chdir=terraform test
 
   plan:
     needs: validate
@@ -59,7 +65,18 @@ jobs:
       - name: Plan existing persistent state
         env:
           TF_VAR_restore_snapshot_identifier: ${{ inputs.snapshot }}
+          EMAIL_OPERATION: ${{ inputs.production_email }}
         run: |
+          set -euo pipefail
+          if [ "$EMAIL_OPERATION" = keep ]; then
+            current="$(aws ssm get-parameter --name /chatapp/infra/runtime-config --query Parameter.Value --output text)"
+            export TF_VAR_production_email_enabled="$(python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("mail", {}).get("enabled", False)).lower())' <<< "$current")"
+          elif [ "$EMAIL_OPERATION" = enable ]; then
+            python3 scripts/infra/mail_status.py --check-disabled
+            export TF_VAR_production_email_enabled=true
+          else
+            export TF_VAR_production_email_enabled=false
+          fi
           cp terraform/backend.tf.example terraform/backend.tf
           terraform -chdir=terraform init -input=false -backend-config=backend.hcl.example -lockfile=readonly
           terraform -chdir=terraform plan -input=false -lock-timeout=120s -out=persistent.tfplan

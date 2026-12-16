@@ -2,3 +2,5 @@
 restore_snapshot_identifier = "chat-app-db-restore-pg17"
 postgres_engine_version     = "17.12"
 import_existing             = true
+# ドメイン認証とサンドボックス解除後に有効化します。後続applyでも設定を維持してください。
+production_email_enabled = false

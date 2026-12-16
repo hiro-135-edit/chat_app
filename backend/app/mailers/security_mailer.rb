@@ -8,13 +8,13 @@ class SecurityMailer < ActionMailer::Base
     @button = '登録を完了する'
     @description = 'ツナガルへの登録を受け付けました。以下のリンクからメールアドレスを確認してください。'
     @url = action_url('signup')
-    @minutes = 5
+    @minutes = ((@action.expires_at - @action.updated_at) / 60).round
     mail(to: @action.email, subject: "【ツナガル】#{@heading}")
   end
 
   def account_change(action)
     @action = action
-    @minutes = 5
+    @minutes = ((@action.expires_at - @action.updated_at) / 60).round
     case action.purpose
     when 'email_change_approval'
       recipient = action.original_email
@@ -45,7 +45,7 @@ class SecurityMailer < ActionMailer::Base
     @heading = 'アカウント削除の確認'
     @button = '削除内容を確認する'
     @url = action_url('delete')
-    @minutes = 5
+    @minutes = ((@action.expires_at - @action.updated_at) / 60).round
     mail(to: @action.email, subject: '【ツナガル】アカウント削除の確認')
   end
 

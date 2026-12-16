@@ -24,6 +24,7 @@ gem 'rack-cors' # CORS対応
 # その他
 gem 'dotenv-rails'              # .env読み込み
 gem 'puma'                      # アプリケーションサーバー
+gem 'aws-actionmailer-ses', '~> 1' # ECSのIAMロールでSES APIへ送信
 
 gem 'bootsnap', require: false
 

@@ -2,13 +2,20 @@ module Api
   module Auth
     class RegistrationsController < SecurityController
       def create
+        # 既存クライアントのregistration.emailも受け付け、トップレベルの値を優先します。
+        nested = params[:registration]
+        input_email = if params.key?(:email)
+                        params[:email]
+                      elsif nested.is_a?(ActionController::Parameters)
+                        nested[:email]
+                      end
         # 必須項目の検証
         %i[name email password].each do |field|
-          value = params[field]
+          value = field == :email ? input_email : params[field]
 
           unless value.is_a?(String) && value.present?
             return render json: { error: "missing_#{field}" },
-                          status: :unprocessable_entity
+                          status: :unprocessable_content
           end
         end
 
@@ -18,7 +25,7 @@ module Api
         )
 
         # メールアドレスの正規化
-        email = EmailAction.normalize(params[:email])
+        email = EmailAction.normalize(input_email)
 
         # 仮登録情報の生成
         registration = EmailRegistration.new(
@@ -34,7 +41,7 @@ module Api
           return render json: {
             error: 'validation_error',
             error_codes: errors
-          }, status: :unprocessable_entity
+          }, status: :unprocessable_content
         end
 
         # メール送信回数制限

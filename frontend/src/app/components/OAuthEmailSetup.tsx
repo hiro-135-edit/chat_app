@@ -36,7 +36,7 @@ export default function OAuthEmailSetup() {
         </p>
         {sent ? (
           <p role="status" className="text-sm">
-            登録可能なメールアドレスの場合、確認メールを送信します。30分以内にリンクを開き、同じ外部サービスで再度ログインしてください。登録済みの場合は、これまでの方法でログインしてください。
+            登録可能なメールアドレスの場合、確認メールを送信します。10分以内にリンクを開き、同じ外部サービスで再度ログインしてください。登録済みの場合は、これまでの方法でログインしてください。
           </p>
         ) : ready && token ? (
           <form onSubmit={submit} className="space-y-4">

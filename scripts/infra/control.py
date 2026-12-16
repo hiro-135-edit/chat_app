@@ -307,18 +307,77 @@ def task_definition(config, rails, nginx):
             raise ValueError("An immutable project ECR digest is required")
     def logs():
         return {"logDriver": "awslogs", "options": {"awslogs-group": config["log_group"], "awslogs-region": REGION, "awslogs-stream-prefix": "ecs"}}
-    return {
+    environment = {"RAILS_ENV": "production", "PORT": "8000", "ENFORCE_BUSINESS_HOURS": "true", "RUN_DB_MIGRATE": "false"}
+    secret_names = ["DATABASE_URL", "SECRET_KEY_BASE", "BFF_SHARED_TOKEN", "DEVISE_JWT_SECRET_KEY"]
+    mail = config.get("mail", {})
+    if mail.get("enabled"):
+        if (mail.get("domain") != "chatroomblog.com" or mail.get("from_address") != "noreply@chatroomblog.com" or
+                mail.get("public_url") != "https://chatroomblog.com" or mail.get("configuration_set") != "chatapp-transactional"):
+            raise ValueError("Unexpected production mail configuration")
+        environment.update({"MAIL_DELIVERY": "ses_api", "AWS_REGION": REGION,
+                            "APP_PUBLIC_URL": mail["public_url"], "MAIL_FROM": "ツナガル <" + mail["from_address"] + ">",
+                            "SES_CONFIGURATION_SET": mail["configuration_set"]})
+        secret_names.append("EMAIL_TOKEN_SECRET")
+    task = {
         "family": "chatapp", "networkMode": "awsvpc", "requiresCompatibilities": ["FARGATE"],
         "cpu": "512", "memory": "1024", "executionRoleArn": config["execution_role_arn"], "taskRoleArn": config["task_role_arn"],
         "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
         "containerDefinitions": [
             {"name": "rails-api", "image": rails, "essential": True, "portMappings": [{"containerPort": 8000}],
-             "environment": [{"name": k, "value": v} for k, v in {"RAILS_ENV": "production", "PORT": "8000", "ENFORCE_BUSINESS_HOURS": "true", "RUN_DB_MIGRATE": "false"}.items()],
-             "secrets": [{"name": k, "valueFrom": f"arn:aws:ssm:{REGION}:{ACCOUNT}:parameter/chatapp/secrets/{k}"} for k in ["DATABASE_URL", "SECRET_KEY_BASE", "BFF_SHARED_TOKEN", "DEVISE_JWT_SECRET_KEY"]],
+             "environment": [{"name": k, "value": v} for k, v in environment.items()],
+             "secrets": [{"name": k, "valueFrom": f"arn:aws:ssm:{REGION}:{ACCOUNT}:parameter/chatapp/secrets/{k}"} for k in secret_names],
+             "dependsOn": [{"containerName": "db-migrate", "condition": "SUCCESS"}],
+             "healthCheck": {"command": ["CMD", "ruby", "-rnet/http", "-e", "exit(Net::HTTP.get_response(URI('http://127.0.0.1:8000/health/ready')).code == '200' ? 0 : 1)"],
+                             "interval": 15, "timeout": 5, "retries": 3, "startPeriod": 60},
              "logConfiguration": logs()},
-            {"name": "nginx", "image": nginx, "essential": True, "portMappings": [{"containerPort": 80}], "logConfiguration": logs()}
+            {"name": "nginx", "image": nginx, "essential": True, "portMappings": [{"containerPort": 80}],
+             "dependsOn": [{"containerName": "rails-api", "condition": "HEALTHY"}], "logConfiguration": logs()}
         ]
     }
+    app = task["containerDefinitions"][0]
+    task["containerDefinitions"].append({
+        "name": "db-migrate", "image": rails, "essential": False,
+        "entryPoint": ["bundle", "exec", "rails", "db:migrate"], "command": [],
+        "environment": app["environment"], "secrets": app["secrets"], "logConfiguration": logs()
+    })
+    if mail.get("enabled"):
+        task["containerDefinitions"].append({
+            "name": "mail-worker", "image": rails, "essential": True,
+            "entryPoint": ["bundle", "exec", "rails", "runner", "script/security_mail_worker.rb"], "command": [],
+            "environment": app["environment"], "secrets": app["secrets"], "stopTimeout": 60,
+            "dependsOn": [{"containerName": "rails-api", "condition": "HEALTHY"}],
+            "healthCheck": {"command": ["CMD", "ruby", "-e", "p='/tmp/security-mail-worker-heartbeat'; exit(File.exist?(p) && Time.now - File.mtime(p) < 120 ? 0 : 1)"],
+                            "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 60},
+            "logConfiguration": logs()
+        })
+    return task
+
+
+def mail_readiness(aws, config):
+    """No secret values or outbound email. Fail deployment before changing a release."""
+    mail = config.get("mail", {})
+    if not mail.get("enabled"):
+        return {"enabled": False, "ready": False}
+    account = aws.call("sesv2", "get-account")
+    identity = aws.call("sesv2", "get-email-identity", {"EmailIdentity": mail["domain"]})
+    settings = aws.call("sesv2", "get-configuration-set", {"ConfigurationSetName": mail["configuration_set"]})
+    parameters = aws.call("ssm", "describe-parameters", {"ParameterFilters": [
+        {"Key": "Name", "Option": "Equals", "Values": ["/chatapp/secrets/EMAIL_TOKEN_SECRET"]}
+    ]})["Parameters"]
+    checks = {
+        "production_access": account.get("ProductionAccessEnabled") is True,
+        "sending_enabled": account.get("SendingEnabled") is True,
+        "domain_verified": identity.get("VerifiedForSendingStatus") is True,
+        "dkim_verified": identity.get("DkimAttributes", {}).get("Status") == "SUCCESS" and identity.get("DkimAttributes", {}).get("SigningEnabled") is True,
+        "mail_from_verified": identity.get("MailFromAttributes", {}).get("MailFromDomainStatus") == "SUCCESS" and
+                              identity.get("MailFromAttributes", {}).get("MailFromDomain") == "bounce." + mail["domain"],
+        "configuration_set": identity.get("ConfigurationSetName") == mail["configuration_set"],
+        "configuration_sending_enabled": settings.get("SendingOptions", {}).get("SendingEnabled", True) is True,
+        "delivery_tls_required": settings.get("DeliveryOptions", {}).get("TlsPolicy") == "REQUIRE",
+        "suppression_enabled": set(settings.get("SuppressionOptions", {}).get("SuppressedReasons", [])) == {"BOUNCE", "COMPLAINT"},
+        "token_secret_present": len(parameters) == 1 and parameters[0].get("Type") == "SecureString",
+    }
+    return {"enabled": True, "ready": all(checks.values()), "checks": checks}
 
 
 def publish(aws, config, rails, nginx, commit, sequence, controller):
@@ -333,6 +392,10 @@ def publish(aws, config, rails, nginx, commit, sequence, controller):
     if previous.get("sequence", 0) >= sequence:
         print("This release is already published or superseded")
         return
+    readiness = mail_readiness(aws, config)
+    if readiness["enabled"] and not readiness["ready"]:
+        failed = [name for name, passed in readiness["checks"].items() if not passed]
+        raise RuntimeError("Production mail is not ready: " + ", ".join(failed))
     registered = aws.call("ecs", "register-task-definition", task_definition(config, rails, nginx))
     arn = registered["taskDefinition"]["taskDefinitionArn"]
     aws.call("ssm", "put-parameter", {"Name": RELEASE_PARAMETER, "Type": "String", "Overwrite": True,

@@ -35,7 +35,7 @@ RSpec.describe 'Email security', type: :request do
     expect(Devise::Encryptor.compare(User, action.encrypted_password, password)).to be(true)
     expect(action.token_digest).to eq(Digest::SHA256.hexdigest(action.raw_token))
     expect(action.attributes.values).not_to include(action.raw_token, password)
-    expect(action.expires_at).to be_within(2.seconds).of(30.minutes.from_now)
+    expect(action.expires_at).to be_within(2.seconds).of(10.minutes.from_now)
     expect(SecurityMailDelivery.count).to eq(1)
     expect(ActionMailer::Base.deliveries).to be_empty
     post '/api/auth/login', params: signup.slice(:email, :password), headers: json_headers, as: :json
@@ -55,34 +55,48 @@ RSpec.describe 'Email security', type: :request do
     expect(action.reload.used_at).not_to be_nil
     expect(action.encrypted_password).to be_nil
     expect { confirm(token) }.not_to change(User, :count)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(response.parsed_body).to eq('error' => 'invalid_or_expired_token')
     post '/api/auth/login', params: signup.slice(:email, :password), headers: json_headers, as: :json
     expect(response).to have_http_status(:ok)
+  end
+
+  it 'accepts the initial signup link one second before its ten-minute expiry' do
+    freeze_time do
+      action = register
+      token = action.raw_token
+      travel 10.minutes - 1.second
+      expect { confirm(token) }.to change(User, :count).by(1)
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it 'rejects malformed, tampered and expired tokens without creating users' do
     action = register
     [nil, '', 'invalid', "#{action.id}.#{'f' * 64}"].each do |token|
       expect { confirm(token) }.not_to change(User, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
     token = action.raw_token
-    travel_to(31.minutes.from_now) { confirm(token) }
-    expect(response).to have_http_status(:unprocessable_entity)
+    travel_to(11.minutes.from_now) { confirm(token) }
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
-  it 'rotates tokens on resend, including after 30 minutes, and skips old queued messages' do
+  it 'rotates tokens on resend, including after 10 minutes, and skips old queued messages' do
     action = register
     old = action.raw_token
-    travel_to(31.minutes.from_now) do
+    travel_to(11.minutes.from_now) do
       post '/api/auth/email/resend', params: { email: signup[:email] }, headers: json_headers, as: :json
       expect(response).to have_http_status(:accepted)
       expect(action.reload.raw_token).not_to eq(old)
+      expect(action.expires_at).to be_within(1.second).of(5.minutes.from_now)
       confirm(old)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       SecurityMailDelivery.order(:id).each { |delivery| DeliverSecurityMailJob.perform_now(delivery.id) }
       expect(ActionMailer::Base.deliveries.length).to eq(1)
+      [ActionMailer::Base.deliveries.last.text_part, ActionMailer::Base.deliveries.last.html_part].each do |part|
+        expect(part.body.decoded).to include('5分')
+      end
       expect(SecurityMailDelivery.order(:id).pluck(:status)).to eq(%w[skipped sent])
       confirm(action.raw_token)
       expect(response).to have_http_status(:ok)
@@ -92,7 +106,7 @@ RSpec.describe 'Email security', type: :request do
   it 'never returns a login identity for a token with a different purpose' do
     token = deletion_token
     expect { confirm(token) }.not_to change(User, :count)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(response.parsed_body).to eq('error' => 'invalid_or_expired_token')
     expect(EmailAction.resolve(token, purpose: 'delete_account')).not_to be_nil
   end
@@ -110,7 +124,7 @@ RSpec.describe 'Email security', type: :request do
     token = action.raw_token
     allow_any_instance_of(User).to receive(:save!).and_raise(ActiveRecord::RecordInvalid)
     expect { confirm(token) }.not_to change(User, :count)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(response.parsed_body).to eq('error' => 'invalid_or_expired_token')
     expect(action.reload.used_at).to be_nil
   end
@@ -125,7 +139,7 @@ RSpec.describe 'Email security', type: :request do
       resolved
     end
     expect { confirm(token) }.not_to change(User, :count)
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(response.parsed_body).to eq('error' => 'invalid_or_expired_token')
   end
 
@@ -134,14 +148,14 @@ RSpec.describe 'Email security', type: :request do
     token = action.raw_token
     travel_to(action.expires_at, with_usec: true) do
       expect { confirm(token) }.not_to change(User, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       post '/api/auth/email/resend', params: { email: signup[:email] }, headers: json_headers, as: :json
       expect(response).to have_http_status(:accepted)
     end
     token = action.reload.raw_token
     travel_to(action.expires_at, with_usec: true) do
       expect { confirm(token) }.not_to change(User, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body).to eq('error' => 'invalid_or_expired_token')
     end
   end
@@ -166,7 +180,7 @@ RSpec.describe 'Email security', type: :request do
 
   it 'does not use the resend cooldown when correcting invalid signup input' do
     post '/api/auth/signup', params: signup.merge(password: 'invalid'), headers: json_headers, as: :json
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect { register }.to change(SecurityMailDelivery, :count).by(1)
   end
 
@@ -201,7 +215,7 @@ RSpec.describe 'Email security', type: :request do
   it 'rejects invalid mailbox syntax and non-string input before enqueueing' do
     [{ email: 'first,second@example.test' }, { email: "#{'a' * 250}@example.test" }, { password: ['Password1234'] }, { name: { invalid: 'object' } }].each do |invalid|
       post '/api/auth/signup', params: signup.merge(invalid), headers: json_headers, as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
     expect(SecurityMailDelivery.count).to eq(0)
   end
@@ -241,7 +255,7 @@ RSpec.describe 'Email security', type: :request do
     end.to raise_error(ActiveRecord::RecordNotUnique)
     action = register
     expect do
-      EmailAction.transaction(requires_new: true) { EmailAction.create!(purpose: 'signup', scope_key: action.scope_key, expires_at: 30.minutes.from_now) }
+      EmailAction.transaction(requires_new: true) { EmailAction.create!(purpose: 'signup', scope_key: action.scope_key, expires_at: 10.minutes.from_now) }
     end.to raise_error(ActiveRecord::RecordNotUnique)
   end
 
@@ -267,9 +281,9 @@ RSpec.describe 'Email security', type: :request do
   it 'requires the token owner and a 15-minute valid deletion token' do
     token = deletion_token
     post '/api/auth/email/deletion/confirm', params: { token: token, user_id: user.id }, headers: json_headers('X-User-Id' => other.id.to_s), as: :json
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     travel_to(16.minutes.from_now) { post '/api/auth/email/deletion/confirm', params: { token: token }, headers: headers, as: :json }
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(User.exists?(user.id)).to be(true)
   end
 
@@ -312,7 +326,7 @@ RSpec.describe 'Email security', type: :request do
     token = deletion_token
     user.update!(email: 'changed@example.test')
     post '/api/auth/email/deletion/confirm', params: { token: token }, headers: headers, as: :json
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
   it 'rejects the wrong purpose and unauthenticated deletion requests' do
@@ -320,7 +334,7 @@ RSpec.describe 'Email security', type: :request do
     post '/api/auth/email/deletion/request', headers: json_headers
     expect(response).to have_http_status(:unauthorized)
     post '/api/auth/email/deletion/confirm', params: { token: token }, headers: headers, as: :json
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
   it 'keeps legacy accounts usable and verifies profile email changes before applying them' do
@@ -337,7 +351,7 @@ RSpec.describe 'Email security', type: :request do
     expect(user.reload.email).not_to eq('new@example.test')
     token = EmailAction.find_by!(purpose: 'email_change_verification', user: user).raw_token
     post '/api/auth/email/change/confirm', params: { token: token }, headers: json_headers('X-User-Id' => other.id.to_s), as: :json
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
     post '/api/auth/email/change/confirm', params: { token: token }, headers: headers, as: :json
     expect(response).to have_http_status(:ok)
     expect(user.reload.email).to eq('new@example.test')
@@ -381,14 +395,14 @@ RSpec.describe 'Email security', type: :request do
     DeliverSecurityMailJob.perform_now(SecurityMailDelivery.last.id)
     expect(SecurityMailDelivery.last.status).to eq('skipped')
     post '/api/auth/email/deletion/request', headers: headers
-    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response).to have_http_status(:unprocessable_content)
   end
 
   it 'renders escaped HTML plus text for signup and deletion without logging token contents' do
     action = register
     action.update!(name: '<script>alert(1)</script>')
     mail = SecurityMailer.signup(action)
-    expect(mail.html_part.body.decoded).to include('&lt;script&gt;', '#purpose=signup', '30分')
+    expect(mail.html_part.body.decoded).to include('&lt;script&gt;', '#purpose=signup', '10分')
     expect(mail.html_part.body.decoded).not_to include('<script>')
     expect(mail.text_part.body.decoded).to include(action.raw_token)
     token = deletion_token
@@ -414,6 +428,7 @@ RSpec.describe 'Email security', type: :request do
     expect { post '/api/auth/email/oauth', params: { token: setup, email: 'x-user@example.test' }, headers: json_headers, as: :json }.not_to change(User, :count)
     expect(response).to have_http_status(:accepted)
     action = EmailAction.find_by!(purpose: 'signup', email: 'x-user@example.test')
+    expect(action.expires_at).to be_within(1.second).of(10.minutes.from_now)
     confirm(action.raw_token)
     expect(response).to have_http_status(:ok)
     created = User.find_by!(email: action.email)

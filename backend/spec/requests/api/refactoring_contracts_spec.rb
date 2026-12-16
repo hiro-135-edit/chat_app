@@ -213,7 +213,7 @@ RSpec.describe 'BFF API contracts', type: :request do
     # 501文字の編集は422を返し、元の投稿を保持することを確認します。
     it 'preserves validation errors and the original message' do
       patch message_path, params: { body: 'x' * 501 }, headers: headers, as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body['errors']).not_to be_empty
       expect(message.reload.body).to eq('original')
     end

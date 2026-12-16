@@ -12,7 +12,7 @@ RSpec.describe 'Account validation and persistence', type: :request do
     %i[email name password].each do |field|
       it "rejects blank #{field}=#{blank.inspect} before registration" do
         expect { post '/api/auth/signup', params: signup.merge(field => blank), headers: json_headers, as: :json }.not_to change(User, :count)
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body).to eq('error' => "missing_#{field}")
       end
     end
@@ -20,16 +20,43 @@ RSpec.describe 'Account validation and persistence', type: :request do
   [['invalid', 'Password1234', 'email_invalid'], ['a@example.com', 'Aa1', 'password_too_short'], ['a@example.com', 'Abc1234', 'password_complexity_invalid'], ['a@example.com', 'abcdefgh', 'password_complexity_invalid'], ['a@example.com', '12345678', 'password_complexity_invalid']].each do |email, supplied, code|
     it "rejects invalid input #{code} without creating an account" do
       post '/api/auth/signup', params: signup.merge(email: email, password: supplied), headers: json_headers, as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body['error_codes']).to include(code)
       expect(EmailAction.count).to eq(0)
     end
   end
   it 'accepts nested email input and ignores submitted IDs or hashes' do
-    post '/api/auth/signup', params: signup.except(:email).merge(registration: { email: signup[:email] }, id: 999, encrypted_password: 'injected'), headers: json_headers, as: :json
+    nested = { email: "  #{signup[:email].upcase}  ", name: 'Injected', password: 'Attack123', id: 999, encrypted_password: 'injected' }
+    post '/api/auth/signup', params: signup.except(:email).merge(registration: nested, id: 999, encrypted_password: 'injected'), headers: json_headers, as: :json
     expect(response).to have_http_status(:accepted)
     expect(User.count).to eq(0)
+    expect(EmailAction.last.email).to eq(signup[:email])
+    expect(EmailAction.last.name).to eq(signup[:name])
+    expect(EmailAction.last.id).not_to eq(999)
     expect(Devise::Encryptor.compare(User, EmailAction.last.encrypted_password, password)).to be(true)
+  end
+  it 'prioritizes the top-level registration email over nested input' do
+    post '/api/auth/signup', params: signup.merge(registration: { email: 'other@example.test' }), headers: json_headers, as: :json
+    expect(response).to have_http_status(:accepted)
+    expect(EmailAction.last.email).to eq(signup[:email])
+  end
+  it 'does not bypass invalid top-level email input using a valid nested address' do
+    [nil, false, '', [], {}].each do |invalid|
+      post '/api/auth/signup', params: signup.merge(email: invalid, registration: { email: signup[:email] }), headers: json_headers, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to eq('error' => 'missing_email')
+    end
+    expect(EmailAction.count).to eq(0)
+    expect(SecurityMailDelivery.count).to eq(0)
+    expect(User.count).to eq(0)
+  end
+  it 'rejects malformed nested registration input without an exception or mail' do
+    [[], 'invalid', 1].each do |nested|
+      post '/api/auth/signup', params: signup.except(:email).merge(registration: nested), headers: json_headers, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to eq('error' => 'missing_email')
+    end
+    expect(SecurityMailDelivery.count).to eq(0)
   end
   [[nil, nil], ['', 'Password1234'], ['a@example.com', ''], [' ', ' ']].each do |email, supplied|
     it "rejects missing credentials #{[email, supplied].inspect}" do
@@ -58,7 +85,7 @@ RSpec.describe 'Account validation and persistence', type: :request do
     it "rejects invalid profile email #{email.inspect} without changing the existing address" do
       old = user.email
       patch "/api/users/#{user.id}", params: { name: 'changed', email: email }, headers: headers, as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.email).to eq(old)
     end
   end
@@ -86,7 +113,7 @@ RSpec.describe 'Account validation and persistence', type: :request do
   [%w[Next1234 Mismatch1], %w[Abc1234 Abc1234], %w[lettersOnly lettersOnly]].each do |replacement, confirmation|
     it "rejects invalid replacement #{replacement}" do
       patch '/api/user/password', params: { current_password: password, password: replacement, password_confirmation: confirmation }, headers: headers, as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
   end
   it 'takes password-change identity only from the authenticated header' do

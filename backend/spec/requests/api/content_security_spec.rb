@@ -20,7 +20,7 @@ RSpec.describe 'Room and message input/authorization', type: :request do
     it "rejects empty room titles #{title.inspect}" do
       owner
       expect { post '/api/rooms', params: { user_id: owner.id, title: }, headers:, as: :json }.not_to change(Room, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
   end
   # 存在しないルームの詳細取得では、404と not_found を返します。
@@ -67,7 +67,7 @@ RSpec.describe 'Room and message input/authorization', type: :request do
       expect do
         post "/api/rooms/#{room.id}/messages", params: { user_id: owner.id, body: }, headers:, as: :json
       end.not_to change(Message, :count)
-      expect(response).to have_http_status(body.to_s.size > 500 ? :unprocessable_entity : :bad_request)
+      expect(response).to have_http_status(body.to_s.size > 500 ? :unprocessable_content : :bad_request)
     end
   end
   [1, 500].each do |size|

@@ -147,7 +147,7 @@ const AuthPassword = () => {
 
         {requested && (
           <p role="status" className="text-sm leading-relaxed text-cyan-600">
-            登録済みのメールアドレスに届くリンクを開き、30分以内にパスワードの変更を確定してください。
+            登録済みのメールアドレスに届くリンクを開き、10分以内にパスワードの変更を確定してください。
           </p>
         )}
         <div className="pt-2">

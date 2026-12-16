@@ -88,7 +88,7 @@ describe('login and registration', () => {
         expect(signIn).not.toHaveBeenCalled();
         expect(fetchMock).toHaveBeenCalledWith('/api/bff/auth/signup', expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Alice', email: 'alice@example.test', password: 'Password123' }) }));
         if (result === 'accepted') {
-            expect(screen.getByRole('status')).toHaveTextContent('30分以内');
+            expect(screen.getByRole('status')).toHaveTextContent('10分以内');
             expect(within(panel).getByLabelText('パスワード', { exact: false })).toHaveValue('');
         } else expect(screen.getByRole('alert')).toBeInTheDocument();
     });
@@ -212,7 +212,7 @@ describe('password decision table', () => {
         for (const label of ['現在のパスワード', '新しいパスワード', '新しいパスワード（確認）'])
             expect(screen.getByLabelText(label)).toHaveValue('');
         expect(toast.success).toHaveBeenCalledWith('確認メールの送信を受け付けました');
-        expect(screen.getByRole('status')).toHaveTextContent('30分以内');
+        expect(screen.getByRole('status')).toHaveTextContent('10分以内');
     });
     // 認証エラー・JSON解析失敗・通信失敗の後も、入力を残して変更操作を再試行できることを確認します。
     it.each(['rejected', 'invalid-json', 'offline'])('keeps the form available after %s', async (kind) => {

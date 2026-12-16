@@ -60,7 +60,7 @@ const ProfileForm = ({ initialName, initialEmail, userId }: Props) => {
       setEmail(registered);
       if (data?.email_confirmation_required) {
         setEmailNotice(
-          "変更可能な場合、現在のメールアドレスに承認メールを送信します。承認後、新しいアドレスに届くメールで変更を確定してください。各リンクの有効期限は30分です。",
+          "変更可能な場合、現在のメールアドレスに承認メールを送信します。承認後、新しいアドレスに届くメールで変更を確定してください。各リンクの有効期限は10分です。",
         );
       }
       await update();

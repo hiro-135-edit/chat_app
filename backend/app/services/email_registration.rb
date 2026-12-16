@@ -22,7 +22,7 @@ class EmailRegistration
     EmailAction.synchronize("signup:#{email}") do
       next if User.where('lower(email) = ?', email).exists?
 
-      EmailAction.issue!(purpose: 'signup', scope: "signup:#{email}", ttl: 30.minutes,
+      EmailAction.issue!(purpose: 'signup', scope: "signup:#{email}", ttl: EmailAction::VERIFICATION_TTL,
                          attributes: { email: email, name: @user.name, encrypted_password: @user.encrypted_password, provider: nil, provider_uid: nil })
     end
   end

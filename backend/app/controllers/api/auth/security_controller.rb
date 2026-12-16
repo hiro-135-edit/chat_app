@@ -39,7 +39,7 @@ module Api
       end
 
       def invalid_token
-        render json: { error: 'invalid_or_expired_token' }, status: :unprocessable_entity
+        render json: { error: 'invalid_or_expired_token' }, status: :unprocessable_content
       end
     end
   end

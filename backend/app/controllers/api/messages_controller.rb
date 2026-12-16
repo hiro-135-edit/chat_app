@@ -26,7 +26,7 @@ module Api
       if message.save
         render json: message_json(message), status: :created
       else
-        render json: { errors: message.errors.full_messages }, status: :unprocessable_entity
+        render json: { errors: message.errors.full_messages }, status: :unprocessable_content
       end
     end
 
@@ -46,7 +46,7 @@ module Api
       if @message.update(body: body, edited_at: Time.current)
         render json: message_json(@message)
       else
-        render json: { errors: @message.errors.full_messages }, status: :unprocessable_entity
+        render json: { errors: @message.errors.full_messages }, status: :unprocessable_content
       end
     end
 
@@ -54,7 +54,7 @@ module Api
       if @message.destroy
         head :no_content
       else
-        render json: { errors: @message.errors.full_messages }, status: :unprocessable_entity
+        render json: { errors: @message.errors.full_messages }, status: :unprocessable_content
       end
     end
 

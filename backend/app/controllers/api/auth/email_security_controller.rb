@@ -24,7 +24,7 @@ module Api
         return unless owner_authenticated?
         # 公開の仮登録・メール変更の制限で、本人の削除依頼が妨げられないようにします。
         return unless mail_rate_allowed?("delete:#{@user.id}")
-        return render json: { error: 'verified_email_required' }, status: :unprocessable_entity unless @user.deliverable_email?
+        return render json: { error: 'verified_email_required' }, status: :unprocessable_content unless @user.deliverable_email?
 
         EmailAction.issue!(purpose: 'delete_account', scope: "delete:#{@user.id}", ttl: 15.minutes,
                            attributes: { user: @user, email: @user.email, original_email: @user.email })
@@ -60,14 +60,14 @@ module Api
         raise EmailRegistration::InvalidToken unless action
 
         email = EmailAction.normalize(params[:email])
-        return render json: { error: 'invalid_email_format' }, status: :unprocessable_entity unless User.mailbox?(email)
+        return render json: { error: 'invalid_email_format' }, status: :unprocessable_content unless User.mailbox?(email)
         return unless mail_rate_allowed?(email)
 
         action.with_lock do
           raise EmailRegistration::InvalidToken unless action.matches?(params[:token].to_s)
 
           unless User.where('lower(email) = ?', email).exists?
-            EmailAction.issue!(purpose: 'signup', scope: "signup:#{email}", ttl: 30.minutes,
+            EmailAction.issue!(purpose: 'signup', scope: "signup:#{email}", ttl: EmailAction::VERIFICATION_TTL,
                                attributes: { email: email, name: action.name, provider: action.provider, provider_uid: action.provider_uid,
                                              encrypted_password: Devise::Encryptor.digest(User, "Aa1#{SecureRandom.hex(32)}") })
           end

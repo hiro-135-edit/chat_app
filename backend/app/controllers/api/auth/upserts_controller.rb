@@ -28,7 +28,7 @@ module Api
       rescue ActiveRecord::RecordNotUnique
         render json: { error: 'retry_login' }, status: :conflict
       rescue ActiveRecord::RecordInvalid
-        render json: { error: 'validation_error' }, status: :unprocessable_entity
+        render json: { error: 'validation_error' }, status: :unprocessable_content
       end
 
       private
