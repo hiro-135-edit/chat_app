@@ -28,8 +28,11 @@ resource "aws_iam_role_policy" "secrets" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow", Action = ["ssm:GetParameters"]
-      Resource = ["arn:aws:ssm:ap-northeast-1:${var.aws_account_id}:parameter/chatapp/secrets/*"]
+      Effect = "Allow", Action = ["ssm:GetParameters"]
+      # ECSが起動時に渡す5項目だけを許可し、同じパスに増えた別の秘密値は読ませません。
+      Resource = [for name in ["DATABASE_URL", "SECRET_KEY_BASE", "BFF_SHARED_TOKEN", "DEVISE_JWT_SECRET_KEY", "EMAIL_TOKEN_SECRET"] :
+        "arn:aws:ssm:ap-northeast-1:${var.aws_account_id}:parameter/chatapp/secrets/${name}"
+      ]
     }]
   })
 }

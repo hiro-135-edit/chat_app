@@ -299,6 +299,27 @@ class ControlTests(unittest.TestCase):
 
 # Terraformの変更計画を確認し、停止中の作成や想定外のネットワーク変更を防ぐテストです。
 class RuntimePlanTests(unittest.TestCase):
+    def test_daily_plans_reject_ses_dns_iam_and_extra_instances(self):
+        # 同じRoute53型でもメール用DNSは日次削除の対象にしません。
+        addresses = [
+            "aws_sesv2_email_identity.app", "aws_sesv2_configuration_set.transactional",
+            "aws_sesv2_email_identity_mail_from_attributes.app", "aws_iam_role_policy.send_mail",
+            "aws_ssm_parameter.email_token", "aws_route53_record.ses_dkim[0]",
+            "aws_route53_record.ses_mail_from_mx", "aws_route53_record.ses_spf", "aws_route53_record.ses_dmarc",
+            "aws_route53_record.api[1]", "aws_lb.other[0]",
+        ]
+        for address in addresses:
+            for actions in [["create"], ["update"], ["delete"], ["delete", "create"], ["no-op"]]:
+                with self.subTest(address=address, actions=actions), self.assertRaises(RuntimeError):
+                    guard_plan({"resource_changes": [{"address": address, "type": address.split(".")[0],
+                                                      "change": {"actions": actions}}]}, "runtime")
+
+    def test_daily_plans_allow_only_the_existing_alb_listeners_and_api_dns(self):
+        addresses = ["aws_lb.app[0]", "aws_lb_listener.http[0]", "aws_lb_listener.https[0]", "aws_route53_record.api[0]"]
+        for action in ["create", "delete", "no-op"]:
+            guard_plan({"resource_changes": [{"address": address, "type": address.split(".")[0],
+                                              "change": {"actions": [action]}} for address in addresses]}, "runtime")
+
     def exercise(self, action):
         # 実コマンドの代わりに変更計画を返し、apply（変更の適用）が呼ばれたかをリストに記録します。
         tf = Terraform(CONFIG, execute=True)

@@ -26,12 +26,14 @@ resource "aws_route53_record" "ses_dkim" {
   type    = "CNAME"
   ttl     = 300
   records = ["${aws_sesv2_email_identity.app.dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"]
+  lifecycle { prevent_destroy = true }
 }
 
 resource "aws_sesv2_email_identity_mail_from_attributes" "app" {
   email_identity         = aws_sesv2_email_identity.app.email_identity
   mail_from_domain       = local.bounce_domain
   behavior_on_mx_failure = "REJECT_MESSAGE"
+  lifecycle { prevent_destroy = true }
 }
 
 resource "aws_route53_record" "ses_mail_from_mx" {
@@ -40,6 +42,7 @@ resource "aws_route53_record" "ses_mail_from_mx" {
   type    = "MX"
   ttl     = 300
   records = ["10 feedback-smtp.ap-northeast-1.amazonses.com"]
+  lifecycle { prevent_destroy = true }
 }
 
 resource "aws_route53_record" "ses_spf" {
@@ -48,6 +51,7 @@ resource "aws_route53_record" "ses_spf" {
   type    = "TXT"
   ttl     = 300
   records = ["v=spf1 include:amazonses.com -all"]
+  lifecycle { prevent_destroy = true }
 }
 
 resource "aws_route53_record" "ses_dmarc" {
@@ -57,6 +61,7 @@ resource "aws_route53_record" "ses_dmarc" {
   ttl     = 300
   # DKIMはFromと完全一致、MAIL FROMのSPFはサブドメインの一致を許可します。
   records = ["v=DMARC1; p=quarantine; adkim=s; aspf=r; pct=100"]
+  lifecycle { prevent_destroy = true }
 }
 
 # 乱数APIのみを利用し、Secrets Managerの保存用リソースは作りません。
@@ -78,6 +83,7 @@ resource "aws_ssm_parameter" "email_token" {
 resource "aws_iam_role_policy" "send_mail" {
   name = "send-transactional-mail"
   role = aws_iam_role.task.id
+  lifecycle { prevent_destroy = true }
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

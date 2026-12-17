@@ -1,4 +1,5 @@
 from pathlib import Path
+import copy
 import sys
 import unittest
 from unittest.mock import Mock
@@ -7,12 +8,46 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control import ACCOUNT, REGION, mail_readiness, publish, task_definition
 from test_control import CONFIG
 
+# TerraformがSSMへ保存するワーカー設定の入力例です。
+WORKER = {
+    "name": "mail-worker", "essential": True,
+    "entryPoint": ["bundle", "exec", "rails", "runner", "script/security_mail_worker.rb"], "command": [],
+    "stopTimeout": 60, "dependsOn": [{"containerName": "rails-api", "condition": "HEALTHY"}],
+    "healthCheck": {"command": ["CMD", "ruby", "-e", "p='/tmp/security-mail-worker-heartbeat'; exit(File.exist?(p) && Time.now - File.mtime(p) < 120 ? 0 : 1)"],
+                    "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 60},
+}
 MAIL = {"enabled": True, "domain": "chatroomblog.com", "from_address": "noreply@chatroomblog.com",
-        "public_url": "https://chatroomblog.com", "configuration_set": "chatapp-transactional"}
+        "public_url": "https://chatroomblog.com", "configuration_set": "chatapp-transactional", "worker": WORKER}
 IMAGES = [f"{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/{name}@sha256:" + "a" * 64 for name in ["rails-api", "nginx"]]
 
 
 class MailTests(unittest.TestCase):
+    def test_worker_uses_terraform_settings_without_changing_input(self):
+        config = copy.deepcopy({**CONFIG, "mail": MAIL})
+        config["mail"]["worker"]["stopTimeout"] = 90
+        config["mail"]["worker"]["healthCheck"]["interval"] = 45
+        before = copy.deepcopy(config)
+        task = task_definition(config, *IMAGES)
+        worker = next(c for c in task["containerDefinitions"] if c["name"] == "mail-worker")
+        self.assertEqual(worker["stopTimeout"], 90)
+        self.assertEqual(worker["healthCheck"]["interval"], 45)
+        self.assertEqual(config, before)
+
+    def test_missing_or_unsafe_worker_configuration_blocks_registration(self):
+        for worker in [None, {}, {**WORKER, "name": "nginx"}, {**WORKER, "essential": False},
+                       {**WORKER, "dependsOn": []}, {**WORKER, "image": "untrusted:latest"},
+                       {**WORKER, "environment": [{"name": "AWS_SECRET_ACCESS_KEY", "value": "not-a-key"}]}]:
+            with self.subTest(worker=worker):
+                aws = Mock()
+                aws.parameter.return_value = {"sequence": 0}
+                responses = self.responses()
+                aws.call.side_effect = lambda _, op, *args: responses[op]
+                controller = Mock()
+                with self.assertRaisesRegex(ValueError, "Terraform mail worker configuration"):
+                    publish(aws, {**CONFIG, "mail": {**MAIL, "worker": worker}}, *IMAGES, "a" * 40, 1, controller)
+                controller.update.assert_not_called()
+                self.assertFalse(any(c.args[1] in ["register-task-definition", "put-parameter"] for c in aws.call.call_args_list))
+
     def test_worker_shares_task_and_secrets_without_smtp_credentials(self):
         task = task_definition({**CONFIG, "mail": MAIL}, *IMAGES)
         containers = {c["name"]: c for c in task["containerDefinitions"]}

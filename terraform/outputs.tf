@@ -26,6 +26,7 @@ locals {
       from_address      = local.mail_from
       public_url        = "https://chatroomblog.com"
       configuration_set = aws_sesv2_configuration_set.transactional.configuration_set_name
+      worker            = local.mail_worker
     }
   }
 }

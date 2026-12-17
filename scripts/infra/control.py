@@ -17,7 +17,14 @@ ACCOUNT = "204681964164"
 REGION = "ap-northeast-1"
 CONFIG_PARAMETER = "/chatapp/infra/runtime-config"
 RELEASE_PARAMETER = "/chatapp/infra/release"
-RUNTIME_TYPES = {"aws_lb", "aws_lb_listener", "aws_route53_record"}
+# DNSを種類だけで許可すると、SESのDKIM/SPF/DMARCも削除できてしまいます。
+# 毎日作成・削除してよいリソースのアドレスを明示します。
+RUNTIME_RESOURCES = {
+    "aws_lb.app[0]": "aws_lb",
+    "aws_lb_listener.http[0]": "aws_lb_listener",
+    "aws_lb_listener.https[0]": "aws_lb_listener",
+    "aws_route53_record.api[0]": "aws_route53_record",
+}
 # Storage optimization permits queries; ALB /health/ready still verifies a real DB connection.
 DB_SERVING_STATES = {"available", "storage-optimization"}
 
@@ -40,7 +47,7 @@ def guard_plan(plan, scope):
             continue
         actions = change["change"]["actions"]
         if scope == "runtime":
-            if change["type"] not in RUNTIME_TYPES:
+            if RUNTIME_RESOURCES.get(change["address"]) != change["type"]:
                 raise RuntimeError("Unexpected runtime resource: " + change["address"])
         elif "delete" in actions:
             raise RuntimeError("Permanent delete/replacement rejected: " + change["address"])
@@ -341,13 +348,16 @@ def task_definition(config, rails, nginx):
         "environment": app["environment"], "secrets": app["secrets"], "logConfiguration": logs()
     })
     if mail.get("enabled"):
+        worker = mail.get("worker")
+        # 有効化にはTerraformから渡された設定が必要です。旧設定での無言の起動を防ぎます。
+        if (not isinstance(worker, dict) or
+                set(worker) != {"name", "essential", "entryPoint", "command", "stopTimeout", "dependsOn", "healthCheck"} or
+                worker.get("name") != "mail-worker" or worker.get("essential") is not True or
+                worker.get("dependsOn") != [{"containerName": "rails-api", "condition": "HEALTHY"}]):
+            raise ValueError("Missing or invalid Terraform mail worker configuration")
         task["containerDefinitions"].append({
-            "name": "mail-worker", "image": rails, "essential": True,
-            "entryPoint": ["bundle", "exec", "rails", "runner", "script/security_mail_worker.rb"], "command": [],
-            "environment": app["environment"], "secrets": app["secrets"], "stopTimeout": 60,
-            "dependsOn": [{"containerName": "rails-api", "condition": "HEALTHY"}],
-            "healthCheck": {"command": ["CMD", "ruby", "-e", "p='/tmp/security-mail-worker-heartbeat'; exit(File.exist?(p) && Time.now - File.mtime(p) < 120 ? 0 : 1)"],
-                            "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 60},
+            **worker, "image": rails,
+            "environment": app["environment"], "secrets": app["secrets"],
             "logConfiguration": logs()
         })
     return task

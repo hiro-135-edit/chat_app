@@ -23,6 +23,19 @@ run "mail_infrastructure_is_safe_before_activation" {
     error_message = "Production delivery must remain disabled until SES verification and sandbox removal."
   }
   assert {
+    condition = (
+      output.runtime_config.mail.worker.name == "mail-worker" &&
+      output.runtime_config.mail.worker.essential &&
+      output.runtime_config.mail.worker.entryPoint == ["bundle", "exec", "rails", "runner", "script/security_mail_worker.rb"] &&
+      output.runtime_config.mail.worker.stopTimeout == 60 &&
+      output.runtime_config.mail.worker.dependsOn == [{ containerName = "rails-api", condition = "HEALTHY" }] &&
+      output.runtime_config.mail.worker.healthCheck.interval == 30 &&
+      output.runtime_config.mail.worker.healthCheck.command[0] == "CMD" &&
+      jsondecode(aws_ssm_parameter.runtime_config.value).mail.worker == output.runtime_config.mail.worker
+    )
+    error_message = "Terraform must publish the worker command, Rails readiness dependency and heartbeat check through SSM."
+  }
+  assert {
     condition     = length(aws_route53_record.ses_dkim) == 3 && aws_sesv2_email_identity.app.dkim_signing_attributes[0].next_signing_key_length == "RSA_2048_BIT"
     error_message = "SES requires three DKIM CNAME records and 2048-bit keys."
   }
@@ -43,6 +56,19 @@ run "mail_infrastructure_is_safe_before_activation" {
     error_message = "Task permissions must only send mail from the application address."
   }
   assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.secrets.policy).Statement[0].Action == ["ssm:GetParameters"] &&
+      toset(jsondecode(aws_iam_role_policy.secrets.policy).Statement[0].Resource) == toset([
+        "arn:aws:ssm:ap-northeast-1:204681964164:parameter/chatapp/secrets/DATABASE_URL",
+        "arn:aws:ssm:ap-northeast-1:204681964164:parameter/chatapp/secrets/SECRET_KEY_BASE",
+        "arn:aws:ssm:ap-northeast-1:204681964164:parameter/chatapp/secrets/BFF_SHARED_TOKEN",
+        "arn:aws:ssm:ap-northeast-1:204681964164:parameter/chatapp/secrets/DEVISE_JWT_SECRET_KEY",
+        "arn:aws:ssm:ap-northeast-1:204681964164:parameter/chatapp/secrets/EMAIL_TOKEN_SECRET"
+      ])
+    )
+    error_message = "ECS may only read the five application parameters; wildcard access is forbidden."
+  }
+  assert {
     condition     = aws_ecs_service.main.desired_count == 0 && aws_ecs_service.main.network_configuration[0].assign_public_ip
     error_message = "Mail provisioning must not start ECS or change its public outbound path."
   }
@@ -52,7 +78,7 @@ run "activation_changes_only_the_runtime_mail_flag" {
   command = plan
   variables { production_email_enabled = true }
   assert {
-    condition     = output.runtime_config.mail.enabled && aws_ecs_service.main.desired_count == 0
+    condition     = output.runtime_config.mail.enabled && aws_ecs_service.main.desired_count == 0 && output.runtime_config.mail.worker == run.mail_infrastructure_is_safe_before_activation.runtime_config.mail.worker
     error_message = "The operating-hours controller must retain ownership of desired_count."
   }
 }
